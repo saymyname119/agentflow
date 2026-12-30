@@ -30,7 +30,7 @@ The React console includes a searchable review inbox, commit-bound CI evidence, 
 
 ![ApprovalFlow product overview](docs/product-overview.png)
 
-The Windows 7 Aero-inspired workspace keeps the PR list, the selected change and its evidence together. Choose **Open review workspace** or visit `/#/workspace` directly. Press **Ctrl+K** to search, filter the results, and use the arrow buttons to move between matching pull requests.
+Choose **Open review workspace** or visit `/#/workspace` directly. The dark, frosted glass panels keep the PR list, the selected change and its evidence together. The layout adapts to desktop and phone screens. Press **Ctrl+K** to search, then use **Previous pull request** and **Next pull request** to move through the filtered list.
 
 ![ApprovalFlow review workspace](docs/review-workspace.png)
 

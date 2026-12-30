@@ -44,6 +44,6 @@ This release adds commit-verified diff previews, reviewer-initiated rechecks, ex
 
 The approval policy checks the test module's path and language and reports why a required CI check failed. The demo lets a reviewer simulate a change to a required check while leaving the commit untouched. The optional GitHub advisory check has a separate installation token and uses a neutral conclusion.
 
-The interface takes inspiration from the Windows 7 design guides for [window frames](https://learn.microsoft.com/en-us/windows/win32/uxguide/win-window-frames) and [list views](https://learn.microsoft.com/en-us/windows/win32/uxguide/ctrl-list-views). Custom SVG artwork and local system fonts keep the demo self-contained. Use the arrow buttons to step through the filtered PR list or Ctrl+K to search.
+The product overview and review workspace now use dark frosted glass with violet and aqua lighting. The layout adapts to desktop and phone screens. Reviewers can search with **Ctrl+K** and use the arrow buttons to step through matching pull requests without clearing their filters.
 
 Local verification passed 27 frontend tests, 247 backend tests on each of SQLite and PostgreSQL 18.6, and the original 40 synthetic policy scenarios. The public GitHub read check loaded diffs for 36 changed files. Publishing a GitHub review, sending live webhooks and making an external model call remain outside this verification. See [Actions](https://github.com/saymyname119/agentflow/actions/workflows/test.yml) for individual commit results.

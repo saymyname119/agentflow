@@ -1,17 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Activity,
-  ArrowLeft,
-  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
   ArrowUpRight,
-  FolderOpen,
   UserRound,
   BarChart3,
   BookOpen,
   Check,
   CheckCircle2,
   ChevronDown,
-  ChevronRight,
   ExternalLink,
   GitPullRequest,
   HelpCircle,
@@ -454,8 +452,8 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <header className="window-head">
-        <div className="caption-bar">
+      <header className="workspace-header">
+        <div className="workspace-brand">
           <button
             className="icon-button mobile-menu"
             aria-label="Open navigation"
@@ -468,119 +466,31 @@ export default function App() {
             <Mark />
             ApprovalFlow
           </a>
-          <span className="caption-page"> — {title}</span>
-          <button
-            className="profile"
-            onClick={() => setModal('connect')}
-            aria-label="Connection and account"
-          >
-            <span className="profile-icon">
-              <UserRound size={15} />
-            </span>
-            <span>{session?.actor || 'Connect workspace'}</span>
-            <ChevronDown size={14} />
-          </button>
         </div>
-        <div className="location-bar">
-          {browsing && (
-            <div className="review-navigation">
+        {browsing && (
+          <div className="search-box">
+            <Search size={15} />
+            <input
+              ref={searchRef}
+              aria-label="Search pull requests"
+              placeholder="Search pull requests..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            {query ? (
               <button
-                type="button"
-                title="Previous pull request"
-                aria-label="Previous pull request"
-                disabled={busy || currentIndex <= 0}
-                onClick={() => choose(list[currentIndex - 1])}
+                className="icon-button"
+                aria-label="Clear search"
+                onClick={() => setQuery('')}
               >
-                <ArrowLeft size={19} strokeWidth={3} />
+                <X size={13} />
               </button>
-              <button
-                type="button"
-                title="Next pull request"
-                aria-label="Next pull request"
-                disabled={busy || currentIndex < 0 || currentIndex === list.length - 1}
-                onClick={() => choose(list[currentIndex + 1])}
-              >
-                <ArrowRight size={19} strokeWidth={3} />
-              </button>
-            </div>
-          )}
-          <div className="breadcrumbs">
-            <FolderOpen size={17} />
-            <button onClick={() => navigate('inbox')}>Workspace</button>
-            <ChevronRight size={12} />
-            <h1>{title}</h1>
-            {browsing && selectedRow && (
-              <>
-                <ChevronRight size={12} />
-                <span>{selectedRow.repository}</span>
-                <ChevronRight size={12} />
-                <strong>#{selectedRow.number}</strong>
-              </>
+            ) : (
+              <kbd>Ctrl K</kbd>
             )}
           </div>
-          {browsing && (
-            <div className="search-box">
-              <Search size={15} />
-              <input
-                ref={searchRef}
-                aria-label="Search pull requests"
-                placeholder="Search pull requests..."
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-              {query ? (
-                <button
-                  className="icon-button"
-                  aria-label="Clear search"
-                  onClick={() => setQuery('')}
-                >
-                  <X size={13} />
-                </button>
-              ) : (
-                <kbd>Ctrl K</kbd>
-              )}
-            </div>
-          )}
-        </div>
-        <div className="command-bar">
-          <div className="heading-actions">
-            {session && (
-              <button
-                className="button secondary refresh-button"
-                onClick={refresh}
-                disabled={refreshing || busy}
-                aria-label="Refresh reviews"
-              >
-                <RefreshCw size={15} className={refreshing ? 'spin' : ''} />
-                <span>Refresh</span>
-              </button>
-            )}
-            <button
-              className="button primary"
-              onClick={() => {
-                setError('');
-                setModal(session ? 'queue' : 'connect');
-              }}
-            >
-              <Plus size={16} />
-              New review
-            </button>
-          </div>
-          {browsing && (
-            <select
-              aria-label="Filter by repository"
-              value={repoFilter}
-              onChange={(e) => setRepoFilter(e.target.value)}
-            >
-              <option value="all">All repositories</option>
-              {session?.repositories.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
-          )}
-          <span className="command-spacer" />
+        )}
+        <div className="workspace-tools">
           <span className="mode-pill">
             {config?.demo ? <Sparkles size={14} /> : <KeyRound size={14} />}
             {config?.demo ? 'Demo workspace' : 'Live workspace'}
@@ -591,6 +501,27 @@ export default function App() {
             aria-label="Open workspace guide"
           >
             <HelpCircle size={19} />
+          </button>
+          <button
+            className="button primary"
+            onClick={() => {
+              setError('');
+              setModal(session ? 'queue' : 'connect');
+            }}
+          >
+            <Plus size={16} />
+            New review
+          </button>
+          <button
+            className="profile"
+            onClick={() => setModal('connect')}
+            aria-label="Connection and account"
+          >
+            <span className="profile-icon">
+              <UserRound size={15} />
+            </span>
+            <span>{session?.actor || 'Connect workspace'}</span>
+            <ChevronDown size={14} />
           </button>
         </div>
       </header>
@@ -653,6 +584,59 @@ export default function App() {
         </div>
       </aside>
       <main className="main-shell">
+        <div className="workspace-toolbar">
+          <h1>{title}</h1>
+          {browsing && (
+            <>
+              <div className="review-navigation">
+                <button
+                  type="button"
+                  title="Previous pull request"
+                  aria-label="Previous pull request"
+                  disabled={busy || currentIndex <= 0}
+                  onClick={() => choose(list[currentIndex - 1])}
+                >
+                  <ChevronLeft size={17} />
+                </button>
+                <span>
+                  {currentIndex >= 0 ? currentIndex + 1 : '–'} / {list.length}
+                </span>
+                <button
+                  type="button"
+                  title="Next pull request"
+                  aria-label="Next pull request"
+                  disabled={busy || currentIndex < 0 || currentIndex === list.length - 1}
+                  onClick={() => choose(list[currentIndex + 1])}
+                >
+                  <ChevronRight size={17} />
+                </button>
+              </div>
+              <select
+                aria-label="Filter by repository"
+                value={repoFilter}
+                onChange={(e) => setRepoFilter(e.target.value)}
+              >
+                <option value="all">All repositories</option>
+                {session?.repositories.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
+          {session && (
+            <button
+              className="button secondary refresh-button"
+              onClick={refresh}
+              disabled={refreshing || busy}
+              aria-label="Refresh reviews"
+            >
+              <RefreshCw size={15} className={refreshing ? 'spin' : ''} />
+              <span>Refresh</span>
+            </button>
+          )}
+        </div>
         {error && (
           <div className="alert error" role="alert">
             <TriangleAlert size={16} />

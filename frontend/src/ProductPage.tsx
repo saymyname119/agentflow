@@ -4,14 +4,17 @@ import {
   ArrowRight,
   ArrowUpRight,
   CheckCircle2,
-  ChevronRight,
+  Activity,
+  Inbox,
+  GitCommitHorizontal,
   FileCode2,
-  GitBranch,
+  Github,
   GitPullRequest,
   ShieldCheck,
   ShieldAlert,
   XCircle,
 } from 'lucide-react';
+import FlowArt from './FlowArt';
 import { Mark } from './components';
 import { checkPassed, requiredResults, type Decision } from './types';
 import verification from '../../evaluation/verification.json';
@@ -24,106 +27,6 @@ type Props = {
   loading: boolean;
   onOpenWorkspace: (view?: 'inbox' | 'evidence' | 'policy', decisionId?: string) => void;
 };
-
-function Wallpaper() {
-  return (
-    <svg
-      viewBox="0 0 1500 650"
-      preserveAspectRatio="none"
-      className="desktop-art"
-      aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id="flow-wave" x2=".85" y2=".3">
-          <stop stopColor="#0079d8" stopOpacity=".1" />
-          <stop offset=".35" stopColor="#12bffd" stopOpacity=".8" />
-          <stop offset=".76" stopColor="#005bc5" stopOpacity=".66" />
-          <stop offset="1" stopColor="#043d99" stopOpacity=".35" />
-        </linearGradient>
-        <linearGradient id="flow-surf" x1="0" y1="1" x2=".5" y2=".1">
-          <stop stopColor="#a1ed12" />
-          <stop offset=".17" stopColor="#3aba68" stopOpacity=".77" />
-          <stop offset=".36" stopColor="#57fced" stopOpacity=".42" />
-          <stop offset="1" stopColor="#b9ffff" stopOpacity="0" />
-        </linearGradient>
-        <linearGradient id="flow-grass" x2=".85" y2=".1">
-          <stop stopColor="#3da02c" />
-          <stop offset=".32" stopColor="#b5ea12" />
-          <stop offset=".77" stopColor="#eaff90" stopOpacity=".7" />
-          <stop offset="1" stopColor="#f7ffee" stopOpacity="0" />
-        </linearGradient>
-        <linearGradient id="flow-sheen" x2="1" y2="0">
-          <stop stopColor="#fff" stopOpacity="0" />
-          <stop offset=".36" stopColor="white" />
-          <stop offset=".79" stopColor="#b7ffff" stopOpacity=".36" />
-          <stop offset="1" stopColor="#fff" stopOpacity=".15" />
-        </linearGradient>
-        <radialGradient id="flow-flare">
-          <stop stopColor="white" />
-          <stop offset=".22" stopColor="#e7ffff" stopOpacity=".62" />
-          <stop offset="1" stopColor="#c3ffff" stopOpacity="0" />
-        </radialGradient>
-        <g id="flow-spark">
-          <circle r="13" fill="url(#flow-flare)" />
-          <path fill="white" d="M-12 0 Q0 0 0-15 Q0 0 12 0 Q0 0 0 15 Q0 0-12 0" />
-        </g>
-      </defs>
-      <path fill="url(#flow-wave)" d="M-40 564C450 813 985 310 1540 165V680H-40Z" />
-      <path fill="url(#flow-surf)" d="M-30 470C342 815 846 355 1530 183V680H-30Z" />
-      <path fill="url(#flow-wave)" d="M-80 656C560 439 926 858 1555 199V680H-80Z" />
-      <path fill="#006ac0" opacity=".28" d="M510 676C860 604 1377 695 1520 184V676Z" />
-      <path
-        fill="url(#flow-surf)"
-        d="M-80 560C425 775 1320 184 1510 10C1244 328 431 625 98 677H-80Z"
-      />
-      <path fill="url(#flow-grass)" d="M-60 531Q133 671 633 553Q133 746 -60 638Z" />
-      <g fill="none" stroke="url(#flow-sheen)">
-        <path strokeWidth="2" d="M-80 627C420 688 688 552 1046 293S1476 26 1580-9" />
-        <path strokeWidth="1.4" d="M-80 508Q222 722 798 485T1540-92" />
-        <path d="M-60 531Q458 836 1082 323T1648 46" />
-        <path d="M28 637C555 334 1024 378 1515 657" />
-        <path opacity=".62" strokeWidth="5" d="M-12 661C421 606 926 672 1514 204" />
-        <path opacity=".9" d="M150 662C661 522 1374 704 1511 161" />
-      </g>
-      <ellipse
-        cx="481"
-        cy="602"
-        rx="227"
-        ry="38"
-        fill="url(#flow-flare)"
-        transform="rotate(-15 481 602)"
-      />
-      <path fill="#eefbfc" opacity=".14" d="M790-20Q1155 110 1530 45V-20Z" />
-      <path fill="none" stroke="url(#flow-sheen)" d="M450-20Q1100 163 1570 24" />
-      <g fill="url(#flow-grass)" stroke="#f6ffb4" strokeWidth=".7">
-        <path d="M65 587Q23 599 3 525Q46 540 65 587Z" />
-        <path d="M133 606Q82 579 96 544Q122 555 133 606Z" />
-        <path d="M183 600Q186 557 237 541Q229 593 183 600Z" />
-        <path d="M262 618Q285 581 361 563Q320 603 262 618Z" />
-      </g>
-      <path
-        fill="none"
-        stroke="#ffffda"
-        strokeWidth="1.4"
-        opacity=".9"
-        d="M0 540Q111 656 312 592M158 607Q194 577 212 565M139 608L112 572"
-      />
-      <use href="#flow-spark" x="478" y="601" />
-      <use href="#flow-spark" x="1324" y="42" />
-      <use href="#flow-spark" x="662" y="158" />
-      <use href="#flow-spark" x="119" y="544" />
-      <use href="#flow-spark" x="1416" y="415" />
-      <g fill="#fff" opacity=".8">
-        <circle cx="420" cy="576" r="3.4" />
-        <circle cx="320" cy="568" r="1.8" />
-        <circle cx="543" cy="620" r="3" />
-        <circle cx="562" cy="593" r="1.6" />
-        <circle cx="1449" cy="390" r="3" />
-        <circle cx="1467" cy="368" r="1.6" />
-      </g>
-    </svg>
-  );
-}
 
 const reviewerStatus = { READY: 'Ready', BLOCKED: 'Blocked', REVIEW: 'Needs review' };
 
@@ -141,11 +44,14 @@ function Preview({ records, demo, loading, onOpenWorkspace }: Props) {
   const StatusIcon = state === 'BLOCKED' ? XCircle : state === 'READY' ? CheckCircle2 : ShieldAlert;
   return (
     <section className="product-preview" aria-label="Workspace preview">
-      <div className="preview-chrome">
-        <Mark small />
-        <span>ApprovalFlow</span>
-        <ChevronRight size={13} />
-        <span>Workspace preview</span>
+      <div className="preview-heading">
+        <Inbox size={18} />
+        <strong>Review inbox</strong>
+        <span className="preview-total">{loading ? '…' : records.length}</span>
+        <span className="preview-mode">
+          <span className={demo ? 'status-light online' : 'status-light'} />
+          {demo ? 'Local demo' : 'Workspace preview'}
+        </span>
         <button
           aria-label="Explore the interactive workspace"
           title="Explore the interactive workspace"
@@ -156,9 +62,6 @@ function Preview({ records, demo, loading, onOpenWorkspace }: Props) {
       </div>
       <div className="preview-app">
         <div className="preview-queue">
-          <div className="preview-queue-heading">
-            Pull requests<span>{loading ? '…' : records.length}</span>
-          </div>
           <div className="preview-requests">
             {visible.map((r) => (
               <button
@@ -188,10 +91,14 @@ function Preview({ records, demo, loading, onOpenWorkspace }: Props) {
         </div>
         <div className="preview-editor">
           <div className="preview-editor-heading">
-            <span>{sample?.repository || 'Review inbox'}</span>
+            <span>
+              <Github size={15} />
+              {sample?.repository || 'Review inbox'}
+              {sample && <b>#{sample.number}</b>}
+            </span>
             {sample && (
               <code className="preview-commit" title={sample.head_sha}>
-                <GitBranch size={13} />
+                <GitCommitHorizontal size={16} />
                 {sample.head_sha.slice(0, 7)}
               </code>
             )}
@@ -211,7 +118,7 @@ function Preview({ records, demo, loading, onOpenWorkspace }: Props) {
               aria-selected={tab === 'review'}
               onClick={() => setTab('review')}
             >
-              Recommendation
+              <ShieldCheck size={15} /> Recommendation
             </button>
             <button
               id="preview-ci"
@@ -220,7 +127,7 @@ function Preview({ records, demo, loading, onOpenWorkspace }: Props) {
               aria-selected={tab === 'checks'}
               onClick={() => setTab('checks')}
             >
-              CI evidence
+              <Activity size={15} /> CI evidence
             </button>
           </div>
           <div
@@ -308,7 +215,7 @@ function Preview({ records, demo, loading, onOpenWorkspace }: Props) {
         <div className="preview-bottom">
           <span>
             <ShieldCheck size={16} />
-            {demo ? 'Demo · Sample pull requests' : 'Read-only preview'}
+            {demo ? 'Sample pull requests · No GitHub account required' : 'Read-only preview'}
           </span>
           <button
             className="product-button pale"
@@ -329,7 +236,7 @@ function Workflow() {
       <div className="workflow-steps">
         <article>
           <span className="workflow-icon">
-            <GitPullRequest size={30} />
+            <GitPullRequest size={23} />
           </span>
           <div>
             <h3>Collect evidence</h3>
@@ -338,7 +245,7 @@ function Workflow() {
         </article>
         <article>
           <span className="workflow-icon">
-            <ShieldAlert size={30} />
+            <ShieldAlert size={23} />
           </span>
           <div>
             <h3>Explain the risk</h3>
@@ -350,7 +257,7 @@ function Workflow() {
         </article>
         <article>
           <span className="workflow-icon">
-            <CheckCircle2 size={30} />
+            <CheckCircle2 size={23} />
           </span>
           <div>
             <h3>Record the decision</h3>
@@ -366,7 +273,7 @@ function Workflow() {
 }
 
 export default function ProductPage(props: Props) {
-  const { demo, loading, onOpenWorkspace } = props;
+  const { demo, onOpenWorkspace } = props;
   return (
     <div className="product-site" id="overview">
       <header className="product-header">
@@ -383,39 +290,34 @@ export default function ProductPage(props: Props) {
             </button>
           </nav>
           <button className="product-button pale nav-cta" onClick={() => onOpenWorkspace()}>
-            Open workspace <ArrowUpRight size={15} />
+            Open workspace <ArrowUpRight size={16} />
           </button>
         </div>
       </header>
       <main className="product-main">
-        <div className="product-desktop">
-          <Wallpaper />
+        <div className="product-hero">
+          <FlowArt />
           <div className="landing-width hero-layout">
             <section className="hero-copy">
               <div className="product-kicker">
-                <GitPullRequest size={18} /> GitHub pull request reviews
+                <Github size={16} /> GitHub pull request reviews
               </div>
               <h1>
                 Your next merge.
                 <br />
                 <span>A clearer decision.</span>
               </h1>
-              <p>See what changed, which checks passed and what still needs a human review.</p>
+              <p>
+                See what changed, catch failing checks, and review sensitive code before you approve
+                a pull request.
+              </p>
               <div className="hero-buttons">
                 <button className="product-button" onClick={() => onOpenWorkspace()}>
                   Open review workspace <ArrowRight size={18} />
                 </button>
                 <a href="#workflow">
-                  See how it works <ArrowDown size={14} />
+                  How it works <ArrowDown size={16} />
                 </a>
-              </div>
-              <div className="hero-footnote">
-                <span className={demo ? 'status-light online' : 'status-light'} />
-                {loading
-                  ? 'Connecting to the review service…'
-                  : demo
-                    ? 'Local demo. No GitHub account required.'
-                    : 'Connect using your workspace token.'}
               </div>
             </section>
             <Preview {...props} />
