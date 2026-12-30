@@ -2,6 +2,7 @@ import hashlib
 import json
 import time
 import uuid
+from contextlib import contextmanager
 
 from sqlalchemy import (Column, Float, Integer, MetaData, String, Table, Text,
                         and_, create_engine, event, func, or_, select, update)
@@ -36,6 +37,8 @@ publications = Table("publications", metadata,
 review_heads = Table("review_heads", metadata,
     Column("repository", String(256), primary_key=True), Column("number", Integer, primary_key=True),
     Column("decision_id", String(64)))
+review_predecessors = Table("review_predecessors", metadata,
+    Column("decision_id", String(64), primary_key=True), Column("previous_id", String(64)))
 llm_audits = Table("llm_audits", metadata,
     Column("id", String(64), primary_key=True),
     Column("decision_id", String(64), nullable=False),
@@ -132,6 +135,37 @@ class Store:
         except IntegrityError:
             return False
 
+    @contextmanager
+    def recheck(self, decision, actor, reason):
+        """Accept only the current PR. Keep demo input changes fenced until the job is visible."""
+        repository, number = decision["repository"], decision["number"]
+        with self.engine.begin() as db:
+            current = self._lock_review(db, repository, number)
+            if current != decision["id"]:
+                yield None
+                return
+            pending = db.execute(select(jobs.c.id).where(
+                jobs.c.repository == repository, jobs.c.number == number,
+                jobs.c.status.in_(["queued", "running", "retry"])).limit(1)).scalar()
+            if pending:
+                yield None
+                return
+            job_id = uuid.uuid4().hex
+            db.execute(jobs.insert().values(id=job_id, repository=repository, number=number,
+                status="queued", attempts=0, available_at=time.time(), lease_until=0))
+            db.execute(audit.insert().values(id=uuid.uuid4().hex, decision_id=current,
+                at=time.time(), actor=actor, action="recheck_requested", reason=reason))
+            yield job_id
+
+    @staticmethod
+    def _head_id(db, repository, number):
+        current = db.execute(select(review_heads.c.decision_id).where(
+            review_heads.c.repository == repository, review_heads.c.number == number)).scalar()
+        if current is None:
+            current = db.execute(select(decisions.c.id).where(decisions.c.repository == repository,
+                decisions.c.number == number).order_by(decisions.c.created_at.desc(), decisions.c.id.desc()).limit(1)).scalar()
+        return current
+
     def claim(self, now=None, lease_seconds=120):
         now = time.time() if now is None else now
         eligible = and_(jobs.c.attempts < 5, or_(
@@ -148,7 +182,9 @@ class Store:
                 lease_token=uuid.uuid4().hex))
             if result.rowcount != 1:
                 return None
-            return dict(db.execute(select(jobs).where(jobs.c.id == candidate)).mappings().one())
+            job = dict(db.execute(select(jobs).where(jobs.c.id == candidate)).mappings().one())
+            job["prior_review"] = self._head_id(db, job["repository"], job["number"])
+            return job
 
     def finish(self, job, decision_id=None, error=None):
         with self.engine.begin() as db:
@@ -160,23 +196,40 @@ class Store:
                     error=error, decision_id=decision_id,
                     available_at=time.time() + min(300, 2 ** job["attempts"]), lease_until=0)).rowcount == 1
 
-    def _record(self, db, snapshot, recommendation, policy, request_id):
+    def _record(self, db, snapshot, recommendation, policy, request_id, job=None):
         fp = fingerprint(snapshot, policy)
         decision_id = uuid.uuid4().hex
-        self._lock_review(db, snapshot.repository, snapshot.number)
+        previous_id = self._lock_review(db, snapshot.repository, snapshot.number)
         existing = db.execute(select(decisions.c.id, decisions.c.fingerprint).where(
             decisions.c.request_id == request_id)).mappings().first()
         if existing:
             if existing["fingerprint"] != fp:
                 raise ValueError("Idempotency key is already bound to different evidence")
             return existing["id"]
+        if job is not None:
+            # Two different deliveries can race on the same PR. A slow, earlier fetch
+            # must retry from GitHub instead of putting stale evidence back on top.
+            if job["prior_review"] != previous_id:
+                raise ValueError("Review changed during evidence collection")
+            if previous_id:
+                prior = db.execute(select(decisions.c.resolution, decisions.c.created_at,
+                    decisions.c.fingerprint).where(decisions.c.id == previous_id)).mappings().one()
+                # An identical CI delivery must not erase a rejection or reset sign-off.
+                if prior["fingerprint"] == fp and (prior["resolution"] == "reject" or (
+                        prior["resolution"] == "approve" and 0 <= time.time() - prior["created_at"] <= 3600)):
+                    db.execute(audit.insert().values(id=uuid.uuid4().hex, decision_id=previous_id,
+                        at=time.time(), actor="policy", action="evidence_confirmed",
+                        reason="The evidence is unchanged. The recorded decision still applies."))
+                    return previous_id
         evidence = snapshot.model_dump(mode="json")
+        evidence["required_checks"] = [check.model_dump() for check in policy.required_checks]
         for f in evidence["files"]:
             f.pop("patch", None)
         db.execute(decisions.insert().values(id=decision_id, fingerprint=fp, request_id=request_id,
             repository=snapshot.repository, number=snapshot.number, head_sha=snapshot.head_sha,
             base_sha=snapshot.base_sha, author=snapshot.author, evidence=json.dumps(evidence),
             recommendation=recommendation.model_dump_json(), created_at=time.time(), revision=1))
+        db.execute(review_predecessors.insert().values(decision_id=decision_id, previous_id=previous_id))
         db.execute(audit.insert().values(id=uuid.uuid4().hex, decision_id=decision_id,
             at=time.time(), actor="policy", action="evaluated", reason=policy.version))
         db.execute(update(review_heads).where(review_heads.c.repository == snapshot.repository,
@@ -204,7 +257,7 @@ class Store:
                 jobs.c.lease_until > time.time()).values(status="done", lease_until=0, error=None))
             if fenced.rowcount != 1:
                 return None
-            decision_id = self._record(db, snapshot, recommendation, policy, job["id"])
+            decision_id = self._record(db, snapshot, recommendation, policy, job["id"], job=job)
             db.execute(update(jobs).where(jobs.c.id == job["id"]).values(decision_id=decision_id))
             return decision_id
 
@@ -214,16 +267,33 @@ class Store:
                 decisions.c.id == decision_id)).mappings().first()
             if not row:
                 return False
-            current = db.execute(select(review_heads.c.decision_id).where(
-                review_heads.c.repository == row["repository"], review_heads.c.number == row["number"])).scalar()
-            if current is None:
-                current = db.execute(select(decisions.c.id).where(decisions.c.repository == row["repository"],
-                    decisions.c.number == row["number"]).order_by(decisions.c.created_at.desc(), decisions.c.id.desc()).limit(1)).scalar()
-            return current == decision_id
+            return self._head_id(db, row["repository"], row["number"]) == decision_id
+
+    @contextmanager
+    def lock_current_review(self, repository, number, decision_id):
+        """Fence an advisory update against another worker completing a newer review."""
+        with self.engine.begin() as db:
+            yield self._lock_review(db, repository, number) == decision_id
 
     def decision(self, decision_id):
         with self.engine.connect() as db:
             row = db.execute(select(decisions).where(decisions.c.id == decision_id)).mappings().first()
+            return self.decode(row) if row else None
+
+    def previous_decision(self, decision):
+        with self.engine.connect() as db:
+            link = db.execute(select(review_predecessors.c.previous_id).where(
+                review_predecessors.c.decision_id == decision["id"])).first()
+            query = select(decisions).where(
+                decisions.c.repository == decision["repository"], decisions.c.number == decision["number"])
+            if link is not None:
+                query = query.where(decisions.c.id == link.previous_id)
+            else:
+                # Existing reviews predate predecessor links. Use their stored history order.
+                query = query.where(or_(decisions.c.created_at < decision["created_at"],
+                    and_(decisions.c.created_at == decision["created_at"], decisions.c.id < decision["id"])
+                )).order_by(decisions.c.created_at.desc(), decisions.c.id.desc()).limit(1)
+            row = db.execute(query).mappings().first()
             return self.decode(row) if row else None
 
     @staticmethod
@@ -241,7 +311,7 @@ class Store:
             return [self.decode(row) for row in db.execute(query.order_by(
                 decisions.c.created_at.desc()).limit(100)).mappings()]
 
-    def resolve(self, decision_id, revision, actor, action, reason):
+    def resolve(self, decision_id, revision, actor, action, reason, *, acknowledged_findings=()):
         with self.engine.begin() as db:
             row = db.execute(select(decisions.c.repository, decisions.c.number).where(
                 decisions.c.id == decision_id)).mappings().first()
@@ -252,6 +322,10 @@ class Store:
                     resolution=action, revision=revision + 1))
             if updated.rowcount != 1:
                 return False
+            if action == "approve" and acknowledged_findings:
+                db.execute(audit.insert().values(id=uuid.uuid4().hex, decision_id=decision_id,
+                    at=time.time(), actor=actor, action="risks_acknowledged",
+                    reason="Reviewed " + ", ".join(code.replace("_", " ") for code in acknowledged_findings) + "."))
             db.execute(audit.insert().values(id=uuid.uuid4().hex, decision_id=decision_id,
                 at=time.time(), actor=actor, action=action, reason=reason))
             return True

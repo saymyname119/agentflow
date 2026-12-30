@@ -37,3 +37,13 @@ Verification: 171 backend tests, 16 frontend tests, formatting and production bu
 Verified locally: dependency preparation/build, cached relaunch, actual demo HTTP health/homepage/eight recommendations and Ctrl+C shutdown. Real credentialed webhook delivery still needs a user-supplied sandbox/token/channel. See SETUP.md for the shortened workflow.
 
 Setup release verification: 189 backend tests and the existing 16 frontend tests passed; remote SQLite/PostgreSQL and frontend jobs are green: https://github.com/saymyname119/agentflow/actions/runs/40833173859.
+
+## Review evidence and workspace redesign
+
+This release adds commit-verified diff previews, reviewer-initiated rechecks, explicit risk acknowledgements, and comparisons between consecutive reviews. Clients approving a REVIEW recommendation must now supply `acknowledged_findings`. See the [API workflow](../README.md#api-workflow) for the request format.
+
+The approval policy checks the test module's path and language and reports why a required CI check failed. The demo lets a reviewer simulate a change to a required check while leaving the commit untouched. The optional GitHub advisory check has a separate installation token and uses a neutral conclusion.
+
+The interface takes inspiration from the Windows 7 design guides for [window frames](https://learn.microsoft.com/en-us/windows/win32/uxguide/win-window-frames) and [list views](https://learn.microsoft.com/en-us/windows/win32/uxguide/ctrl-list-views). Custom SVG artwork and local system fonts keep the demo self-contained. Use the arrow buttons to step through the filtered PR list or Ctrl+K to search.
+
+Local verification passed 27 frontend tests, 247 backend tests on each of SQLite and PostgreSQL 18.6, and the original 40 synthetic policy scenarios. The public GitHub read check loaded diffs for 36 changed files. Publishing a GitHub review, sending live webhooks and making an external model call remain outside this verification. See [Actions](https://github.com/saymyname119/agentflow/actions/workflows/test.yml) for individual commit results.

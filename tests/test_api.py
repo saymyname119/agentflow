@@ -177,7 +177,28 @@ def test_blocked_cannot_be_overridden(system, store, snapshot, policy):
 def test_review_recommendation_can_have_reasoned_human_signoff(system, store, snapshot, policy):
     snapshot.files[0].filename = "auth/permissions.md"
     key = store.record(snapshot, evaluate(snapshot, policy), policy)
-    assert request_resolution(system, key).status_code == 200
+    assert request_resolution(system, key).status_code == 422
+    payload = {"action": "approve", "expected_revision": 1, "reason": "Checked changes to auth permissions.",
+               "acknowledged_findings": ["sensitive_paths"]}
+    assert system.post(f"/decisions/{key}/resolve", headers=headers(), json=payload).status_code == 200
+    events = store.events(key)
+    assert [event["action"] for event in events] == ["evaluated", "risks_acknowledged", "approve"]
+    assert "sensitive paths" in events[1]["reason"]
+    assert events[1]["actor"] == events[2]["actor"] == "maintainer"
+
+
+def test_partial_extra_or_repeated_risk_attestations_cannot_clear_review(system, store, snapshot, policy):
+    snapshot.files[0].filename = "auth/permissions.py"
+    key = store.record(snapshot, evaluate(snapshot, policy), policy)
+    payload = {"action": "approve", "expected_revision": 1, "reason": "Inspected the permissions change."}
+    for codes in [["test_gap"], ["sensitive_paths", "test_gap", "other"], ["test_gap", "test_gap"]]:
+        response = system.post(f"/decisions/{key}/resolve", headers=headers(),
+                               json={**payload, "acknowledged_findings": codes})
+        assert response.status_code == 422
+    assert store.decision(key)["resolution"] is None
+    assert len(store.events(key)) == 1
+    payload["acknowledged_findings"] = ["test_gap", "sensitive_paths"]
+    assert system.post(f"/decisions/{key}/resolve", headers=headers(), json=payload).status_code == 200
 
 
 def test_expired_recommendation_requires_new_request(system, store, snapshot, policy):

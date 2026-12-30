@@ -1,0 +1,137 @@
+.review-files {
+  color: #37313d;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.rf-heading,
+.rf-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.rf-heading {
+  justify-content: space-between;
+}
+.rf-heading h3 {
+  font-size: 14px;
+}
+.review-files > p {
+  margin: 6px 0 14px;
+  color: #575463;
+}
+.review-files a,
+.rf-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+  color: var(--blue-dark);
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: 12px;
+}
+.review-files a:hover,
+.rf-action:hover {
+  text-decoration: underline;
+}
+.rf-file {
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+.rf-toggle {
+  display: grid;
+  width: 100%;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 11px;
+  background: transparent;
+  border: 0;
+  border-radius: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.rf-toggle:hover,
+.rf-toggle[aria-expanded='true'] {
+  background: #eff7fd;
+}
+.rf-toggle[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.rf-toggle small {
+  display: block;
+  color: #62596a;
+  font-size: 11px;
+}
+.rf-counts {
+  color: #17643c;
+  font-variant-numeric: tabular-nums;
+}
+.rf-counts span {
+  color: #a12b34;
+}
+.rf-detail > :is(p, .rf-links, button) {
+  margin: 10px 12px;
+}
+.rf-warning {
+  color: #834512;
+}
+.rf-diff {
+  margin: 0;
+  max-height: min(480px, 60vh);
+  overflow: auto;
+  tab-size: 4;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 3px 3px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #31323e;
+}
+.rf-diff code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+}
+.rf-line {
+  display: grid;
+  grid-template-columns: 5ch 5ch 1fr;
+  min-height: 1.7em;
+  padding-right: 10px;
+}
+.rf-line [aria-hidden] {
+  color: #625c68;
+  padding-right: 1ch;
+  user-select: none;
+  text-align: right;
+  font-size: 11px;
+}
+.rf-line span:last-child {
+  padding-left: 1ch;
+  border-left: 1px solid #00000012;
+}
+.rf-header {
+  background: #edf3ff;
+  color: #354c81;
+}
+.rf-add {
+  background: #e1f8eb;
+  color: #104e32;
+}
+.rf-remove {
+  background: #ffebe9;
+  color: #832428;
+}
+@media (max-width: 480px) {
+  .rf-toggle {
+    gap: 5px;
+    padding: 10px 6px;
+  }
+  .rf-counts span {
+    display: block;
+  }
+}

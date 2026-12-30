@@ -48,7 +48,8 @@ def test_demo_uses_real_policy_and_refuses_github_publication(tmp_path, monkeypa
         row = next(r for r in rows if r["number"] == 142)
         assert row["evidence"]["title"] == "Add rate limiting to the checkout API"
         approved = client.post(f'/decisions/{row["id"]}/resolve', headers=bearer(REVIEWER_TOKEN), json={
-            "action": "approve", "expected_revision": 1, "reason": "Inspected this sample payment change and its test updates."})
+            "action": "approve", "expected_revision": 1, "acknowledged_findings": ["sensitive_paths"],
+            "reason": "Inspected this sample payment change and its test updates."})
         assert approved.status_code == 200
         assert client.post(f'/decisions/{row["id"]}/publish', headers=bearer(REVIEWER_TOKEN)).status_code == 403
         saved = client.get(f'/decisions/{row["id"]}', headers=bearer(REVIEWER_TOKEN)).json()

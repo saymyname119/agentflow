@@ -2,6 +2,7 @@ import json
 import importlib.util
 from pathlib import Path
 import time
+from unittest.mock import Mock
 
 from fastapi.testclient import TestClient
 import pytest
@@ -10,6 +11,7 @@ _launcher_spec = importlib.util.spec_from_file_location("approvalflow_launcher",
 start = importlib.util.module_from_spec(_launcher_spec)
 _launcher_spec.loader.exec_module(start)
 from approvalflow.api import create_app
+from approvalflow import sandbox
 from approvalflow.sandbox import (SandboxConfig, configure, forwarder_command,
                                   forwarder_environment, repository_name, save_config, selected_checks)
 
@@ -42,6 +44,28 @@ def test_manual_mode_requires_no_proxy_or_environment_variables():
     config = configure(Repository(), lambda _: next(answers))
     assert config.proxy_url == ""
     assert config.reviewer == "author"  # UI and API retain the actual self-approval guard.
+
+
+def test_public_sandbox_starts_without_a_github_token(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.setattr(sandbox.getpass, "getpass", lambda _: "")
+    gateway = Mock(return_value=Repository())
+    gateway.return_value.client = Mock()
+    monkeypatch.setattr(sandbox, "GitHub", gateway)
+    answers = iter(["example/project", "7", "1", "maintainer", ""])
+    monkeypatch.setattr(sandbox, "configure", lambda github: configure(github, lambda _: next(answers)))
+    server = Mock()
+    monkeypatch.setattr("uvicorn.run", server)
+
+    sandbox.launch(port=0)
+
+    gateway.assert_called_once_with("")
+    server.assert_called_once()
+    config = SandboxConfig.model_validate_json((tmp_path / ".local/sandbox.json").read_text())
+    assert config.repository == "example/project"
+    assert config.sample_pr == 7
+    assert config.policy.required_checks[0].app_id == 123
 
 
 def test_setup_without_checks_fails_instead_of_relaxing_ci():

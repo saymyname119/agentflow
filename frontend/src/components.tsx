@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { GitPullRequest, CheckCheck, X } from 'lucide-react';
 import type { Decision, Outcome } from './types';
 const outcomeLabels: Record<Outcome, string> = {
@@ -7,16 +7,42 @@ const outcomeLabels: Record<Outcome, string> = {
   BLOCKED: 'Blocked',
 };
 export function Mark({ small = false }: { small?: boolean }) {
+  const id = useId();
   return (
     <span className={`brand-mark ${small ? 'small' : ''}`}>
-      <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <svg viewBox="0 0 48 48" fill="none" aria-hidden="true">
+        <defs>
+          <radialGradient id={id + 'blue'} cx="48%" cy="88%" r="84%">
+            <stop stopColor="#5af3ff" />
+            <stop offset=".4" stopColor="#109dec" />
+            <stop offset=".77" stopColor="#0554aa" />
+            <stop offset="1" stopColor="#003987" />
+          </radialGradient>
+          <linearGradient id={id + 'shine'} x2="0" y2="1">
+            <stop stopColor="white" stopOpacity=".91" />
+            <stop offset="1" stopColor="#9be5ff" stopOpacity=".1" />
+          </linearGradient>
+        </defs>
+        <circle cx="24" cy="24" r="22.5" fill={`url(#${id}blue)`} stroke="#063b71" />
+        <circle cx="24" cy="24" r="21" stroke="#efffff" strokeOpacity=".7" />
+        <ellipse cx="24" cy="15" rx="17" ry="10.8" fill={`url(#${id}shine)`} />
         <path
-          d="M8 8v7a6 6 0 0 0 6 6h9M17 8h7v7M23 9 9 23"
-          stroke="currentColor"
-          strokeWidth="2.5"
+          d="m12 24 8 8 16-17"
+          stroke="#003875"
+          opacity=".65"
+          strokeWidth="6"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
+        <path
+          d="m12 23 8 8 16-17"
+          stroke="white"
+          strokeWidth="4.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <circle cx="36" cy="14" r="4" fill="#94d52e" stroke="#fff" strokeWidth="2" />
+        <path d="m11 38q12 9 25 0" stroke="#e7ffff" strokeOpacity=".7" strokeLinecap="round" />
       </svg>
     </span>
   );

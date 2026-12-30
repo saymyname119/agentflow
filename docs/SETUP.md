@@ -1,38 +1,42 @@
 # Start ApprovalFlow
 
-You need Python 3.11+ and Node.js 22.12+ installed. Open a terminal in the downloaded/cloned repository. The first launch needs internet access to install dependencies; subsequent unchanged launches reuse them.
+Install Git, Python 3.11+ and Node.js 22.12+. The first launch downloads dependencies and builds the frontend. Later launches reuse the installed dependencies and cached build.
 
 ## Local demo: one command
 
-```powershell
+```sh
+git clone https://github.com/saymyname119/agentflow.git
+cd agentflow
 python start.py
 ```
 
-Open http://127.0.0.1:8000 and enter the review workspace. It signs in automatically and includes sample PRs. Try approving a ready change, rejecting a blocked change, and inspecting its activity. No accounts, credentials or external database are needed. It never calls GitHub or a model.
+Open http://127.0.0.1:8000/#/workspace. It signs in automatically and includes sample PRs. Try **#143 → Simulate failure → Simulate success** to see the recommendation change on the same commit. Select a finding on **#142** to inspect the sample diff, acknowledge the risk and give your reason for approval. The demo never calls GitHub or a model.
 
 If port 8000 is already occupied, stop that server or use `python start.py --port 8001`. Press Ctrl+C in the launch terminal to stop.
 
 ## Real GitHub sandbox: guided setup
 
-Prepare a disposable repository with an existing pull request and at least one CI check. Use a repository-scoped read token with access to its pull requests, contents and checks. Do not paste tokens into chat or commit them.
+Choose a repository with an existing pull request and at least one CI check. The wizard can read a public repository without a token, subject to GitHub's public API limits. To read a private repository, use a repository-scoped token with read access to pull requests, contents and checks.
 
-```powershell
-python start.py --sandbox
+```sh
+python start.py --sandbox --port 8001
 ```
 
 The wizard asks for:
 
-1. Your GitHub read token (hidden; used in memory, not saved).
-2. The repository URL and an existing PR number.
-3. Which observed check(s) and producer(s) you trust and require.
+1. Press Enter for a public repo, or enter your GitHub read token privately. The token stays in memory. If `GITHUB_TOKEN` is already set, the wizard uses it.
+2. Enter your repository URL or `owner/name`, then the number of an existing PR.
+3. Enter the number of each CI check you trust and want to require. The list comes from the PR's actual head commit and includes the producer's GitHub App ID.
 4. The named reviewer's GitHub login. Reviewing your own PR remains prohibited.
 5. A Smee channel URL, or Enter to skip webhook setup for now.
 
 It generates the other credentials automatically, saves them in ignored `.local/sandbox.json`, queues your chosen PR, and starts the API and worker together. This sandbox mode always disables GitHub publication and external LLM calls. It does not change your tracked policy or existing demo database.
 
-Open the printed workspace URL. In the connect dialog, paste `reviewer_token` from `.local/sandbox.json` to inspect and decide on changes, or `operator_token` to queue another real PR through **New review**. Protect this file: it contains local access tokens and the webhook secret. The local SQLite database holds your sandbox history in `.local/sandbox.db`.
+Open the printed workspace URL, such as http://127.0.0.1:8001/#/workspace. In the connect dialog, paste `reviewer_token` from `.local/sandbox.json` to inspect the queued PR. To queue another real PR, connect with `operator_token`, select **New review**, and enter its number. The config contains local access tokens and the webhook secret. Keep it private and close it before sharing your screen. The local SQLite database holds your sandbox history in `.local/sandbox.db`.
 
-To stop, press Ctrl+C in the terminal. To restart, use the same command and enter your GitHub token again; the other settings are reused. To change the repository, trusted checks or forwarding URL, use `python start.py --sandbox --reset`. Reset changes configuration without deleting review history.
+Select **Recheck PR** as a reviewer to fetch current evidence for a PR already in the inbox. **Refresh** only reloads stored results. **Files changed** links to the exact GitHub comparison. Anonymous public-repository sandboxes also show inline diffs for reviewers. With a GitHub token, set `PATCH_PREVIEW_ENABLED=true` before launch only if the local reviewer is authorized to read every allowed repository's source. The browser fetches a fresh diff on demand, so a changed snapshot requires a recheck.
+
+Press Ctrl+C in the terminal to stop the server. Rerun the same command to reuse the saved setup. Add `--reset` to change the repository, PR, trusted checks or forwarding URL while keeping the local review history.
 
 ## Add automatic webhooks once
 
@@ -59,7 +63,7 @@ If you skipped Smee, you can still test real PR evidence by connecting as operat
 | Python or npm not found | Install Python/Node, then reopen the terminal. |
 | First dependency install fails | Check internet access and rerun the same command. |
 | Port already in use | Stop the previous server or pass `--port 8001`. |
-| GitHub 401/403/404 | Check token expiry, repository selection and read permissions. |
+| GitHub 401/403/404/429 | Check repository access and the API rate limit. Provide a scoped read token for a private repo or if you hit GitHub's public limit. |
 | No checks found | Run CI on the chosen PR, then repeat setup. |
 | Required CI blocked | Wait for CI; confirm the configured name and producer are correct. |
 | Author cannot approve | Use a collaborator-authored PR and an appropriate named reviewer. |

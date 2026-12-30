@@ -44,6 +44,39 @@ def test_duplicate_ci_is_ambiguous(snapshot, policy):
     assert evaluate(snapshot, policy).outcome == "BLOCKED"
 
 
+@pytest.mark.parametrize("change,reason,action", [
+    (None, "missing", "run"),
+    ({"app_id": 999}, "999", "configured app"),
+    ({"head_sha": "c" * 40}, "different commit", "rerun"),
+    ({"status": "in_progress", "conclusion": None}, "in progress", "wait"),
+    ({"status": "queued", "conclusion": None}, "queued", "wait"),
+    ({"conclusion": "failure"}, "failed", "logs"),
+    ({"conclusion": "action_required"}, "action required", "github"),
+    ({"conclusion": "skipped"}, "skipped", "rerun"),
+    ({"conclusion": None}, "no conclusion", "rerun"),
+    ("duplicate", "ambiguous", "unique"),
+])
+def test_required_ci_explains_the_blocker_and_next_step(snapshot, policy, change, reason, action):
+    if change is None:
+        snapshot.checks.clear()
+    elif change == "duplicate":
+        snapshot.checks.append(snapshot.checks[0].model_copy())
+    else:
+        snapshot.checks[0] = snapshot.checks[0].model_copy(update=change)
+    result = evaluate(snapshot, policy)
+    assert result.outcome == "BLOCKED"
+    issue, = result.findings
+    assert issue.code == "required_ci" and issue.severity == "block"
+    assert all(word in issue.message.lower() for word in ("test", "15368", reason, action))
+
+
+def test_required_ci_ignores_unrelated_runs_when_one_trusted_run_matches(snapshot, policy):
+    check = snapshot.checks[0]
+    snapshot.checks.extend([check.model_copy(update={"app_id": 999, "conclusion": "failure"}),
+                            check.model_copy(update={"head_sha": "c" * 40})])
+    assert evaluate(snapshot, policy).outcome == "READY"
+
+
 @pytest.mark.parametrize("path", ["auth/login.py", "src/security/keys.ts", "db/migrations/001.sql",
     ".github/workflows/test.yml", "Dockerfile", "infra/main.tf", "package.json", "pyproject.toml", "uv.lock"])
 def test_sensitive_paths_need_review(snapshot, policy, path):
@@ -72,6 +105,49 @@ def test_matching_tests_are_only_a_signal(snapshot, policy):
         ChangedFile(filename="tests/test_invoice.py", additions=2, deletions=0, patch="+test"),
     ])
     assert evaluate(snapshot, policy).outcome == "READY"
+
+
+@pytest.mark.parametrize("source,test,expected", [
+    ("src/orders/invoice.py", "tests/products/test_invoice.py", "REVIEW"),
+    ("src/orders/invoice.py", "tests/test_invoice.py", "REVIEW"),
+    ("src/invoice.py", "tests/test_invoice.md", "REVIEW"),
+    ("src/invoice.py", "tests/invoice.spec.ts", "REVIEW"),
+    ("packages/cart/src/index.ts", "packages/admin/tests/index.spec.ts", "REVIEW"),
+    ("src/orders/invoice.py", "tests/orders/test_invoice.py", "READY"),
+    ("packages/cart/src/index.ts", "packages/cart/tests/index.spec.ts", "READY"),
+    ("src/orders/total.ts", "src/orders/__tests__/total.test.ts", "READY"),
+    ("orders/total.go", "orders/total_test.go", "READY"),
+])
+def test_module_match_respects_directory_and_language(snapshot, policy, source, test, expected):
+    snapshot.files[0].filename = source
+    snapshot.files.append(ChangedFile(filename=test, additions=1, deletions=0, patch="+test"))
+    result = evaluate(snapshot, policy)
+    assert result.outcome == expected
+    if expected == "REVIEW":
+        assert next(f.paths for f in result.findings if f.code == "test_gap") == [source]
+
+
+def test_one_test_cannot_clear_ambiguous_source_modules(snapshot, policy):
+    snapshot.files = [ChangedFile(filename=path, additions=1, deletions=0, patch="+changed")
+                      for path in ("src/item.py", "item.py", "tests/test_item.py")]
+    result = evaluate(snapshot, policy)
+    assert result.outcome == "REVIEW"
+    assert next(f.paths for f in result.findings if f.code == "test_gap") == ["src/item.py", "item.py"]
+
+
+@pytest.mark.parametrize("status,previous,expected", [
+    ("renamed", "tests/test_different.py", "test_rename"),
+    ("removed", None, "test_removal"),
+    ("modified", None, "test_removal"),
+])
+def test_removed_or_moved_tests_cannot_clear_a_source_gap(snapshot, policy, status, previous, expected):
+    snapshot.files[0].filename = "src/item.py"
+    renamed = status == "renamed"
+    snapshot.files.append(ChangedFile(filename="tests/test_item.py", previous_filename=previous,
+        status=status, additions=int(renamed), deletions=1, patch="-old\n+new" if renamed else "-old"))
+    result = evaluate(snapshot, policy)
+    assert result.outcome == "REVIEW"
+    assert {f.code for f in result.findings} == {expected, "test_gap"}
 
 
 def test_secrets_are_blocked_without_echoing_value(snapshot, policy):

@@ -1,4 +1,6 @@
 export type Outcome = 'READY' | 'REVIEW' | 'BLOCKED';
+export type RequiredCheck = { name: string; app_id: number };
+export type DemoChange = RequiredCheck & { conclusion: 'success' | 'failure' };
 export type Finding = {
   code: string;
   message: string;
@@ -6,6 +8,8 @@ export type Finding = {
   paths: string[];
 };
 export type Evidence = {
+  required_checks?: RequiredCheck[];
+  state?: string;
   title?: string;
   author: string;
   draft: boolean;
@@ -33,7 +37,21 @@ export type AuditEvent = {
   action: string;
   reason: string;
 };
+export type ReviewComparison = {
+  previous_id: string;
+  previous_outcome: Outcome;
+  checks: {
+    name: string;
+    app_id: number;
+    before: string[];
+    after: string[];
+  }[];
+  context: { label: string; before: string; after: string }[];
+  new_findings: Finding[];
+  cleared_findings: Finding[];
+};
 export type Decision = {
+  comparison?: ReviewComparison | null;
   llm_audit?: {
     id: string;
     state: 'running' | 'completed' | 'unavailable';
@@ -77,10 +95,12 @@ export type Policy = {
   version: string;
   max_lines: number;
   max_files: number;
-  required_checks: { name: string; app_id: number }[];
+  required_checks: RequiredCheck[];
   sensitive_patterns: string[];
 };
 export type Session = {
+  demo_checks?: boolean;
+  patch_preview_enabled?: boolean;
   llm_audit_enabled?: boolean;
   actor: string;
   role: 'operator' | 'reviewer';
@@ -123,6 +143,23 @@ export function latestDecisions(decisions: Decision[]) {
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
+  });
+}
+export function checkPassed(check: Evidence['checks'][number], head: string) {
+  return check.head_sha === head && check.status === 'completed' && check.conclusion === 'success';
+}
+
+export function requiredResults(review: Decision) {
+  // Older records did not retain the check list. Never apply today's rules to past evidence.
+  return review.evidence.required_checks?.map((required) => {
+    const matches = review.evidence.checks.filter(
+      (check) =>
+        check.name === required.name &&
+        check.app_id === required.app_id &&
+        check.head_sha === review.head_sha,
+    );
+    const run = matches.length === 1 ? matches[0] : undefined;
+    return { required, run, passed: !!run && checkPassed(run, review.head_sha) };
   });
 }
 export function relativeTime(seconds: number) {

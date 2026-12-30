@@ -23,13 +23,8 @@ def require_reviewer(actor, author):
         raise GuardrailViolation(403, "Authors cannot resolve their own changes")
 
 
-def refresh_for_approval(decision, store, github, policy):
-    # Storage repeats the current-review check under a lock at the final mutation.
-    if not store.is_current(decision["id"]):
-        raise GuardrailViolation(409, "A newer review supersedes this recommendation")
-    age = time.time() - decision["created_at"]
-    if age < 0 or age > 3600:
-        raise GuardrailViolation(409, "Recommendation expired; request a fresh review")
+def matching_snapshot(decision, github, policy):
+    """Read the original evidence again without granting permission to sign off."""
     try:
         current = github.snapshot(decision["repository"], decision["number"])
     except Exception:
@@ -37,6 +32,17 @@ def refresh_for_approval(decision, store, github, policy):
     require_matching_evidence(current, decision["repository"], decision["number"])
     if fingerprint(current, policy) != decision["fingerprint"]:
         raise GuardrailViolation(409, "Evidence or policy changed; request a fresh review")
+    return current
+
+
+def refresh_for_approval(decision, store, github, policy):
+    # Storage repeats the current-review check under a lock at the final mutation.
+    if not store.is_current(decision["id"]):
+        raise GuardrailViolation(409, "A newer review supersedes this recommendation")
+    age = time.time() - decision["created_at"]
+    if age < 0 or age > 3600:
+        raise GuardrailViolation(409, "Recommendation expired; request a fresh review")
+    current = matching_snapshot(decision, github, policy)
     if evaluate(current, policy).outcome == "BLOCKED":
         raise GuardrailViolation(409, "Required safety checks are blocked")
     return current

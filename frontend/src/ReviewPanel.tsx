@@ -11,6 +11,7 @@ import {
   GitCommitHorizontal,
   GitPullRequest,
   Loader2,
+  RefreshCw,
   ShieldCheck,
   TriangleAlert,
   X,
@@ -19,11 +20,21 @@ import {
 import { useState } from 'react';
 import { Badge } from './components';
 import LLMAuditPanel from './LLMAuditPanel';
-import { relativeTime, type Decision, type Session } from './types';
+import ReviewComparisonPanel from './ReviewComparisonPanel';
+import ReviewFiles from './ReviewFiles';
+import {
+  checkPassed,
+  relativeTime,
+  requiredResults,
+  type Decision,
+  type DemoChange,
+  type Session,
+} from './types';
 const findingLabels: Record<string, string> = {
   sensitive_paths: 'Sensitive files changed',
   test_gap: 'Test updates need a closer look',
   test_removal: 'Tests were removed',
+  test_rename: 'Test file renamed',
   source_rename: 'Source files were renamed',
   required_ci: 'Required checks have not passed',
   secret_material: 'Possible credentials detected',
@@ -37,6 +48,7 @@ const findingLabels: Record<string, string> = {
 };
 
 type Props = {
+  onRecheck: (change?: DemoChange) => void;
   token: string;
   onAuditComplete: () => void;
   active: Decision | null;
@@ -52,6 +64,7 @@ type Props = {
   onDecision: (action: 'approve' | 'reject' | 'publish') => void;
 };
 export default function ReviewPanel({
+  onRecheck,
   token,
   onAuditComplete,
   active,
@@ -67,6 +80,21 @@ export default function ReviewPanel({
   onDecision,
 }: Props) {
   const [acknowledgedAudit, setAcknowledgedAudit] = useState('');
+  const [focusPath, setFocusPath] = useState<string>();
+  const required = active && requiredResults(active);
+  const choices = required?.filter(({ run }) => run?.status === 'completed') ?? [];
+  const [chosenIndex, setCheckIndex] = useState<number>();
+  const checkIndex =
+    chosenIndex ??
+    Math.max(
+      0,
+      choices.findIndex((r) => !r.passed),
+    );
+  const selectedCheck = choices[checkIndex] ?? choices[0];
+  const githubPR =
+    active && session && !session.demo
+      ? `https://github.com/${active.repository}/pull/${active.number}`
+      : undefined;
   const auditReady =
     !session?.llm_audit_enabled ||
     (active?.llm_audit?.state === 'completed' && acknowledgedAudit === active.llm_audit.id);
@@ -86,6 +114,11 @@ export default function ReviewPanel({
               {active.repository}
               <span>/</span>
               <strong>#{active.number}</strong>
+              {githubPR && (
+                <a className="pr-link" href={githubPR} target="_blank" rel="noreferrer">
+                  Open on GitHub <ExternalLink size={12} />
+                </a>
+              )}
             </div>
             <div className="detail-title-line">
               <h2>{active.evidence.title || `Pull request #${active.number}`}</h2>
@@ -96,21 +129,57 @@ export default function ReviewPanel({
                 {active.author.slice(0, 1).toUpperCase()}
               </span>
               <strong>{active.author}</strong>
-              <span>requested a review</span>
+              <span>authored this PR</span>
               <span className="meta-dot">·</span>
-              <span>{relativeTime(active.created_at)}</span>
+              <span>Checked {relativeTime(active.created_at)}</span>
             </div>
             <div className="commit-strip">
               <GitBranch size={13} />
               <span>{active.repository.split('/').at(-1)}</span>
               <span className="commit-divider" />
               <GitCommitHorizontal size={15} />
-              <code>{active.head_sha.slice(0, 7)}</code>
+              <code title={active.head_sha}>{active.head_sha.slice(0, 7)}</code>
               <span className="commit-pin">
                 <ShieldCheck size={12} />
                 Commit-pinned evidence
               </span>
             </div>
+            {active.is_current !== false && (
+              <div className="evidence-actions">
+                <button className="recheck-button" disabled={busy} onClick={() => onRecheck()}>
+                  <RefreshCw size={13} /> Recheck PR
+                </button>
+                {session?.demo && session.demo_checks && selectedCheck && (
+                  <div className="demo-ci">
+                    <label htmlFor="demo-ci-check">Demo CI</label>
+                    <select
+                      id="demo-ci-check"
+                      disabled={busy}
+                      value={checkIndex}
+                      onChange={(event) => setCheckIndex(Number(event.target.value))}
+                    >
+                      {choices.map(({ required }, index) => (
+                        <option key={index} value={index}>
+                          {required.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        onRecheck({
+                          ...selectedCheck.required,
+                          conclusion: selectedCheck.passed ? 'failure' : 'success',
+                        })
+                      }
+                    >
+                      {selectedCheck.passed ? 'Simulate failure' : 'Simulate success'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
           <div className="detail-tabs" role="tablist" aria-label="Review evidence">
             {[
@@ -127,7 +196,10 @@ export default function ReviewPanel({
                 aria-controls="evidence-panel"
                 key={key}
                 className={tab === key ? 'active' : ''}
-                onClick={() => setTab(key)}
+                onClick={() => {
+                  if (tab !== key) setFocusPath(undefined);
+                  setTab(key);
+                }}
               >
                 {label}
               </button>
@@ -175,36 +247,53 @@ export default function ReviewPanel({
                           : 'Let’s resolve the blockers first.'}
                     </h3>
                     <p>
-                      {active.recommendation.outcome === 'REVIEW'
-                        ? 'The required checks passed, but this change touches areas that deserve a closer look.'
-                        : active.recommendation.outcome === 'READY'
-                          ? 'This change meets the configured policy. A named reviewer still owns the final decision.'
-                          : 'Required conditions have not been met. Approval stays unavailable until the evidence is refreshed.'}
+                      {active.is_current === false
+                        ? 'This is a historical result. Open the review inbox for the current recommendation.'
+                        : active.resolution
+                          ? 'A reviewer recorded a decision. See Activity for their reason.'
+                          : expired
+                            ? 'The approval window expired. Recheck PR to gather fresh evidence.'
+                            : active.recommendation.outcome === 'REVIEW'
+                              ? 'Required checks passed. Inspect the flagged changes and explain your decision.'
+                              : active.recommendation.outcome === 'READY'
+                                ? 'This change meets the configured policy. Inspect the diff before signing off.'
+                                : 'Fix the blockers below, then recheck this PR. Approval is disabled.'}
                     </p>
                   </div>
                 </div>
                 <div className="evidence-summary">
                   <span>
-                    <CheckCircle2 size={14} />
+                    {required?.some((result) => !result.passed) ? (
+                      <XCircle className="ci-failed" size={14} />
+                    ) : (
+                      <CheckCircle2 size={14} />
+                    )}
                     <strong>
-                      {
-                        active.evidence.checks.filter(
-                          (c) => c.conclusion === 'success' && c.head_sha === active.head_sha,
-                        ).length
-                      }
-                      /{active.evidence.checks.length}
+                      {required
+                        ? required.filter((r) => r.passed).length
+                        : active.evidence.checks.filter((c) => checkPassed(c, active.head_sha))
+                            .length}
+                      /{required?.length ?? active.evidence.checks.length}
                     </strong>{' '}
-                    checks passed
+                    {required ? 'required checks passed' : 'checks passed'}
                   </span>
                   <span>
                     <FileCode2 size={14} />
-                    <strong>{active.recommendation.changed_files}</strong> changed files
+                    <strong>{active.recommendation.changed_files}</strong>{' '}
+                    {active.recommendation.changed_files === 1 ? 'changed file' : 'changed files'}
                   </span>
                   <span>
                     <Code2 size={14} />
-                    <strong>{active.recommendation.changed_lines}</strong> changed lines
+                    <strong>{active.recommendation.changed_lines}</strong>{' '}
+                    {active.recommendation.changed_lines === 1 ? 'changed line' : 'changed lines'}
                   </span>
                 </div>
+                {active.comparison && (
+                  <ReviewComparisonPanel
+                    comparison={active.comparison}
+                    outcome={active.recommendation.outcome}
+                  />
+                )}
                 <div className="content-heading">
                   <h3>Why this recommendation?</h3>
                   <span>
@@ -230,7 +319,13 @@ export default function ReviewPanel({
                         {f.paths.length > 0 && (
                           <div className="file-chips">
                             {f.paths.map((path) => (
-                              <button key={path} onClick={() => setTab('files')}>
+                              <button
+                                key={path}
+                                onClick={() => {
+                                  setFocusPath(path);
+                                  setTab('files');
+                                }}
+                              >
                                 <FileCode2 size={11} />
                                 {path}
                               </button>
@@ -261,50 +356,51 @@ export default function ReviewPanel({
               </>
             )}
             {tab === 'files' && (
-              <>
-                <div className="content-heading">
-                  <h3>Changed files</h3>
-                  <span>Metadata from the inspected commit</span>
-                </div>
-                <p className="pane-caption">
-                  Source patches are inspected during evaluation and are not saved to the review
-                  record.
-                </p>
-                <div className="file-list">
-                  {active.evidence.files.map((f) => (
-                    <div className="file-row" key={f.filename}>
-                      <FileCode2 size={18} />
-                      <div>
-                        <code>{f.filename}</code>
-                        <small>
-                          {f.previous_filename ? `Renamed from ${f.previous_filename}` : f.status}
-                        </small>
-                      </div>
-                      <span className="additions">+{f.additions}</span>
-                      <span className="deletions">−{f.deletions}</span>
-                    </div>
-                  ))}
-                </div>
-              </>
+              <ReviewFiles
+                decision={active}
+                token={token}
+                demo={!!session?.demo}
+                previewEnabled={!!session?.patch_preview_enabled}
+                focusPath={focusPath}
+              />
             )}
             {tab === 'checks' && (
               <>
                 <div className="content-heading">
                   <h3>CI evidence</h3>
-                  <span>Bound to {active.head_sha.slice(0, 7)}</span>
+                  {githubPR ? (
+                    <a
+                      className="pr-link"
+                      href={`${githubPR}/checks`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Current checks on GitHub <ExternalLink size={12} />
+                    </a>
+                  ) : (
+                    <span>Bound to {active.head_sha.slice(0, 7)}</span>
+                  )}
                 </div>
                 <p className="pane-caption">
                   Required checks must succeed on this commit and come from their configured GitHub
                   app.
                 </p>
+                {active.recommendation.findings
+                  .filter((f) => f.code === 'required_ci')
+                  .map((f, index) => (
+                    <p className="check-problem" key={index}>
+                      {f.message}
+                    </p>
+                  ))}
                 <div className="check-list">
                   {active.evidence.checks.length ? (
                     active.evidence.checks.map((c, i) => {
                       const sameCommit = c.head_sha === active.head_sha;
-                      const passed = c.conclusion === 'success' && sameCommit;
-                      const required = session?.policy.required_checks.some(
-                        (r) => r.name === c.name && r.app_id === c.app_id,
+                      const requirement = required?.find(
+                        ({ required: r }) => r.name === c.name && r.app_id === c.app_id,
                       );
+                      const ambiguous = !!requirement && !requirement.run && sameCommit;
+                      const passed = checkPassed(c, active.head_sha) && !ambiguous;
                       return (
                         <div className="check-row" key={`${c.name}-${i}`}>
                           <span className={passed ? 'green-text' : 'rose-text'}>
@@ -313,7 +409,7 @@ export default function ReviewPanel({
                           <div>
                             <strong>
                               {c.name}
-                              {required && <span className="required-chip">Required</span>}
+                              {requirement && <span className="required-chip">Required</span>}
                             </strong>
                             <small>
                               GitHub app {c.app_id} ·{' '}
@@ -323,7 +419,13 @@ export default function ReviewPanel({
                             </small>
                           </div>
                           <span className={`check-result ${passed ? 'success' : 'failure'}`}>
-                            {!sameCommit ? 'Stale' : c.conclusion || c.status}
+                            {!sameCommit
+                              ? 'Stale'
+                              : ambiguous
+                                ? 'Ambiguous'
+                                : c.status === 'completed'
+                                  ? c.conclusion || 'No result'
+                                  : c.status}
                           </span>
                         </div>
                       );
@@ -364,7 +466,13 @@ export default function ReviewPanel({
                               ? 'Review approved'
                               : event.action === 'reject'
                                 ? 'Review rejected'
-                                : event.action.replaceAll('_', ' ')}
+                                : event.action === 'risks_acknowledged'
+                                  ? 'Reviewer acknowledged the risks'
+                                  : event.action === 'recheck_requested'
+                                    ? 'Fresh evidence requested'
+                                    : event.action === 'evidence_confirmed'
+                                      ? 'Evidence unchanged'
+                                      : event.action.replaceAll('_', ' ')}
                         </strong>
                         <small>
                           {event.actor} · {new Date(event.at * 1000).toLocaleString()}
@@ -430,9 +538,9 @@ export default function ReviewPanel({
                             ? 'Connect as a named reviewer to make a decision.'
                             : 'Authors cannot review their own changes.'
                           : active.recommendation.outcome === 'BLOCKED'
-                            ? 'Resolve the blockers and request fresh evidence.'
+                            ? 'Resolve the blockers, then use Recheck PR.'
                             : expired
-                              ? 'This recommendation expired. Queue a fresh review.'
+                              ? 'This recommendation expired. Use Recheck PR.'
                               : !auditReady
                                 ? 'Inspect and acknowledge the LLM audit before approval.'
                                 : 'Add a reason to keep the decision accountable.'}

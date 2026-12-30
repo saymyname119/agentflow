@@ -1,7 +1,10 @@
+import json
+
 import httpx
 import pytest
 
-from approvalflow.github import GitHub
+from approvalflow.github import GitHub, advisory_check_name, is_advisory_check
+from approvalflow.policy import evaluate
 
 
 def pr(snapshot):
@@ -21,11 +24,66 @@ def test_fetch_normalizes_github_evidence(snapshot):
         elif request.url.path.endswith("/check-runs"):
             c = snapshot.checks[0].model_dump()
             c["app"] = {"id": c.pop("app_id")}
-            data = {"check_runs": [c]}
+            advisory = {**c, "name": advisory_check_name(snapshot.number),
+                        "external_id": f"approvalflow:pr:{snapshot.number}"}
+            data = {"check_runs": [c, advisory]}
         else:
             data = pr(snapshot)
         return httpx.Response(200, json=data)
     assert adapter(handler).snapshot(snapshot.repository, snapshot.number) == snapshot
+
+
+def test_advisory_posts_neutral_summary_and_updates_the_same_commit(snapshot, policy):
+    commits = f"/repos/{snapshot.repository}/commits/{snapshot.head_sha}/check-runs"
+    runs = f"/repos/{snapshot.repository}/check-runs"
+    app_id = 42
+    recorded, writes = [], []
+
+    def handler(request):
+        if request.method == "GET":
+            assert request.url.path == commits
+            assert request.url.params["app_id"] == str(app_id)
+            assert request.url.params["check_name"] == advisory_check_name(snapshot.number)
+            other_app = {"id": 999, "name": advisory_check_name(snapshot.number),
+                         "external_id": f"approvalflow:pr:{snapshot.number}",
+                         "head_sha": snapshot.head_sha, "app": {"id": app_id + 1}}
+            return httpx.Response(200, json={"check_runs": [other_app, *recorded]})
+        data = json.loads(request.content)
+        writes.append(request.method)
+        assert data["name"] == advisory_check_name(snapshot.number)
+        assert is_advisory_check(data)
+        if request.method == "POST":
+            assert request.url.path == runs
+            assert data.pop("head_sha") == snapshot.head_sha
+        else:
+            assert request.method == "PATCH"
+            assert request.url.path == runs + "/123"
+            assert "head_sha" not in data
+        assert data["conclusion"] == "neutral"
+        assert data["external_id"] == f"approvalflow:pr:{snapshot.number}"
+        check = {**data, "id": 123, "head_sha": snapshot.head_sha, "app": {"id": app_id}}
+        recorded[:] = [check]
+        return httpx.Response(201 if request.method == "POST" else 200, json=check)
+
+    github = adapter(handler)
+    options = {"app_id": app_id, "dashboard_url": "https://review.example"}
+    assert github.publish_advisory(snapshot, evaluate(snapshot, policy), "a" * 32, **options) == 123
+    assert recorded[0]["output"]["title"] == "ApprovalFlow: READY"
+    snapshot.checks[0].conclusion = "failure"
+    comparison = {"previous_outcome": "READY", "checks": [
+        {"name": "test", "app_id": 15368, "before": ["success"], "after": ["failure"]},
+    ]}
+    assert github.publish_advisory(snapshot, evaluate(snapshot, policy), "b" * 32,
+                                   comparison=comparison, **options) == 123
+    assert recorded[0]["output"]["title"] == "ApprovalFlow: BLOCKED"
+    assert "failed" in recorded[0]["output"]["summary"]
+    assert "READY → BLOCKED" in recorded[0]["output"]["summary"]
+    assert "`test` (app 15368): `success` → `failure`" in recorded[0]["output"]["summary"]
+    assert "@@ -1" not in recorded[0]["output"]["summary"]
+    assert recorded[0]["details_url"] == "https://review.example/#/workspace?review=" + "b" * 32
+    snapshot.checks[0].conclusion = "success"
+    assert github.publish_advisory(snapshot, evaluate(snapshot, policy), "c" * 32, **options) == 123
+    assert writes == ["POST", "PATCH", "PATCH"]
 
 
 def test_silent_truncation_is_not_treated_as_inspected_evidence(snapshot):

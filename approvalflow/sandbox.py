@@ -121,9 +121,9 @@ def launch(port=8000, reset=False):
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", port))
         print("\nApprovalFlow sandbox — local sign-off only; GitHub publication and LLM calls are disabled.")
-        token = os.getenv("GITHUB_TOKEN") or getpass.getpass("GitHub read token (hidden; not saved): ")
-        if not token.strip():
-            raise ValueError("A GitHub read token is required")
+        token = os.getenv("GITHUB_TOKEN", "").strip() or getpass.getpass(
+            "GitHub read token (press Enter for a public repository; input hidden): "
+        ).strip()
         github = GitHub(token)
         if path.exists() and not reset:
             config = SandboxConfig.model_validate_json(path.read_text(encoding="utf-8"))
@@ -135,7 +135,8 @@ def launch(port=8000, reset=False):
         settings = Settings(database_url="sqlite:///" + (root / ".local/sandbox.db").as_posix(),
             webhook_secret=config.webhook_secret, operator_token=config.operator_token,
             reviewers={config.reviewer: config.reviewer_token}, repositories={config.repository},
-            policy=config.policy, github_token=token)
+            policy=config.policy, github_token=token,
+            patch_preview_enabled=not token or os.getenv("PATCH_PREVIEW_ENABLED", "").lower() == "true")
         print(f"\nWorkspace: http://127.0.0.1:{port}/#/workspace")
         print(f"Dashboard tokens and webhook secret: {path}")
         print(f"Connect with reviewer_token as {config.reviewer}; use operator_token to queue a manual review.")
@@ -156,7 +157,7 @@ def launch(port=8000, reset=False):
         print(f"Queued PR #{config.sample_pr} so you can inspect real evidence immediately.")
         uvicorn.run(create_app(settings, store=store, github=github, run_worker=True), host="127.0.0.1", port=port)
     except httpx.HTTPStatusError as exc:
-        print(f"GitHub returned HTTP {exc.response.status_code}. Check repository/PR access and token permissions.")
+        print(f"GitHub returned HTTP {exc.response.status_code}. Check repository/PR access, token permissions and API rate limits.")
         raise SystemExit(1) from None
     except httpx.HTTPError:
         print("Could not reach GitHub. Check your connection and try again.")

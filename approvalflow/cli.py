@@ -2,6 +2,7 @@ import argparse
 import json
 import logging
 import time
+from functools import partial
 from pathlib import Path
 
 from .models import Policy, Snapshot
@@ -44,9 +45,15 @@ def main():
         from .storage import Store
         settings = Settings.load()
         store, github = Store(settings.database_url), GitHub(settings.github_token)
+        advisory_github = None
+        publish_advisory = None
+        if settings.github_advisory_app_id is not None:
+            advisory_github = GitHub(settings.github_advisory_token, timeout=5)
+            publish_advisory = partial(advisory_github.publish_advisory, app_id=settings.github_advisory_app_id,
+                                       dashboard_url=settings.dashboard_url)
         try:
             while True:
-                processed = process_one(store, github, settings.policy)
+                processed = process_one(store, github, settings.policy, publish_advisory)
                 if args.once:
                     break
                 if not processed:
@@ -54,6 +61,8 @@ def main():
         except KeyboardInterrupt:
             pass
         finally:
+            if advisory_github is not None:
+                advisory_github.client.close()
             github.client.close()
             store.engine.dispose()
 

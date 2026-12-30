@@ -118,7 +118,8 @@ export function PolicyPage({
   );
 }
 export function EvidencePage() {
-  const sqliteTests = verification.suites.sqlite.tests;
+  const { sqlite, postgres } = verification.suites;
+  const unsafeCases = Math.max(evaluation.unsafe_cases, 1);
   return (
     <div className="evidence-page">
       <div className="evidence-disclosure">
@@ -130,7 +131,6 @@ export function EvidencePage() {
             measure production safety, real team time savings, or hiring outcomes.
           </p>
         </div>
-        <span className="subtle-chip">28 OCT 2026</span>
       </div>
       <section className="metrics evidence-metrics">
         <Metric
@@ -142,14 +142,14 @@ export function EvidencePage() {
         />
         <Metric
           label="Database verification"
-          value={sqliteTests}
-          caption="Tests passed on SQLite and PostgreSQL"
+          value={`${sqlite.tests} / ${postgres.tests}`}
+          caption="Recorded test counts for SQLite and PostgreSQL"
           icon={<CheckCheck size={18} />}
           color="green"
         />
         <Metric
-          label="Conflicting approvals"
-          value="0"
+          label="Races with one recorded decision"
+          value={`${reliability.successful_resolutions}/${reliability.approval_races}`}
           caption={`${reliability.approval_races} races · ${reliability.reviewers_per_race} simultaneous attempts each`}
           icon={<GitPullRequest size={18} />}
           color="amber"
@@ -163,7 +163,7 @@ export function EvidencePage() {
             </span>
             <div>
               <h2>Does CI passing mean a change is ready?</h2>
-              <p>40 hand-authored synthetic scenarios</p>
+              <p>{evaluation.dataset}</p>
             </div>
           </div>
           <p className="body-copy">
@@ -180,7 +180,7 @@ export function EvidencePage() {
                 <div
                   className="baseline-bar"
                   style={{
-                    width: `${(evaluation.baseline_unsafe_ready / evaluation.unsafe_cases) * 100}%`,
+                    width: `${(evaluation.baseline_unsafe_ready / unsafeCases) * 100}%`,
                   }}
                 />
               </div>
@@ -192,13 +192,17 @@ export function EvidencePage() {
                 <small>unsafe ready recommendations</small>
               </strong>
               <div className="bar-track">
-                <div className="agent-zero" />
+                <div
+                  className="agent-bar"
+                  style={{ width: `${(evaluation.agent_unsafe_ready / unsafeCases) * 100}%` }}
+                />
               </div>
             </div>
           </div>
           <p className="experiment-limit">
-            31 cases were labeled as requiring review or blocking. The fixtures were authored with
-            the implementation; this is a regression check, not an independent safety benchmark.
+            {evaluation.unsafe_cases} cases were labeled as requiring review or blocking. The
+            fixtures were authored alongside the implementation for regression testing. An
+            independent safety benchmark would require separately labeled real pull requests.
           </p>
         </section>
         <section className="info-card">

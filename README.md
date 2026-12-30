@@ -8,9 +8,11 @@ See the [phased release record](docs/RELEASE.md) for verified results and remain
 
 ## Start here
 
-Install **Python 3.11+** and **Node.js 22.12+**, open a terminal in this repository, then run:
+Install **Git**, **Python 3.11+** and **Node.js 22.12+**, then run:
 
-```powershell
+```sh
+git clone https://github.com/saymyname119/agentflow.git
+cd agentflow
 python start.py
 ```
 
@@ -22,13 +24,13 @@ To try real GitHub pull requests instead:
 python start.py --sandbox
 ```
 
-The wizard generates local secrets, lets you select a trusted CI check from an existing PR, saves the configuration, and starts the API and worker together. A GitHub token is entered privately and is not saved. Paste a Smee channel URL to start webhook forwarding from the same command, or press Enter to try manual review requests first. You still add the webhook once in GitHub. See [the short sandbox guide](docs/SETUP.md).
+Press Enter at the token prompt for a public repository. For a private repository, enter a scoped GitHub read token. The wizard asks for your repository and PR, fetches its CI checks, and lets you choose which producer and check to require. It then starts the API and worker together. See [local sandbox setup](docs/SETUP.md#real-github-sandbox-guided-setup) for the remaining prompts and how to connect to the console.
 
-The React console includes a searchable review inbox, commit-bound CI evidence, risk explanations, file metadata, reason-required decisions, activity history, a trusted-policy view, and a page explaining the measured results. A fixture-backed demo runs the real policy, database and decision code without GitHub credentials.
+The React console includes a searchable review inbox, commit-bound CI evidence, risk explanations, a diff viewer, reviewer decisions, activity history, a trusted-policy view, and measured results. The demo runs the same policy, database and decision code with local sample inputs.
 
 ![ApprovalFlow product overview](docs/product-overview.png)
 
-The product overview introduces the workflow and its measured results. **Open review workspace** enters the functioning console; it is also available directly at `/#/workspace`.
+The Windows 7 Aero-inspired workspace keeps the PR list, the selected change and its evidence together. Choose **Open review workspace** or visit `/#/workspace` directly. Press **Ctrl+K** to search, filter the results, and use the arrow buttons to move between matching pull requests.
 
 ![ApprovalFlow review workspace](docs/review-workspace.png)
 
@@ -44,7 +46,13 @@ From this directory:
 python start.py
 ```
 
-Open **http://127.0.0.1:8000** and choose **Open review workspace**. The demo signs in automatically as a sample reviewer. Approve or reject a review with a reason, then inspect its Activity tab. Use the account menu to switch to sample operator access and queue PR #142–#149. Switch back to reviewer access to decide on the fresh recommendation.
+Open **http://127.0.0.1:8000** and choose **Open review workspace**. The demo signs in automatically as a sample reviewer.
+
+1. Open **#143** and choose **Simulate failure** next to **Demo CI**. The worker evaluates a failing check on the same commit. Inspect **READY → BLOCKED** and the disabled approval control. Choose **Simulate success** to restore the check.
+2. On **#145**, simulate success. Green CI still leaves a **REVIEW** finding because the source change lacks a matching test update.
+3. On **#142**, select a flagged path to inspect the diff. In **Approve review**, confirm the risk you inspected and give a reason. **Activity** shows the acknowledgement and sign-off. You can also reject with a reason.
+
+**Refresh** reloads saved results. **Recheck PR** queues fresh evidence for the selected PR without changing accounts. An operator can submit a new PR through **New review**. The simulation controls exist only in the isolated demo.
 
 This is a local demo, not a deployed GitHub integration. Every restart creates a separate SQLite fixture database under ignored `.demo/`. Demo credentials authorize only that demo service; publication is disabled even if the live-mode environment enables it. No real GitHub requests are made. To start over, stop the server and run the command again.
 
@@ -59,12 +67,20 @@ The launcher handles fresh checkouts too. See [the three-minute walkthrough](doc
 - Stores work before acknowledging it. Workers use expiring leases, bounded retries and a visible dead-letter state.
 - Separates operator and named reviewer credentials; authors cannot sign off their own changes.
 - Refreshes GitHub evidence before approval. A changed commit, base, CI result or policy invalidates the earlier recommendation.
+- Compares each recommendation with the preceding review of the same PR. The workspace shows changes in outcome, CI, commits, policy versions, and findings.
 - Uses database compare-and-swap updates so simultaneous reviewers cannot create conflicting resolutions. Records the winning decision and audit event in one transaction.
 - Serializes current-review changes per pull request; historical recommendations cannot start new approvals or publication attempts.
-- Stores file metadata and findings, without saving raw source patches or credential values.
+- Stores file metadata and findings without saving raw patches. On-demand diff previews require the freshly fetched evidence fingerprint to match the reviewed snapshot.
 - Optionally publishes a human-approved review to GitHub, bound to the inspected commit, with a persistent reservation that prevents duplicate submissions.
+- Optionally shows each recommendation in the GitHub PR's Checks tab, with the policy findings and a link to the recorded review.
 
-`READY` means **eligible for human sign-off**, `REVIEW` means a person must inspect the stated risks, and `BLOCKED` means required evidence or safety conditions failed. Human approval is recorded locally. A separate explicit action can publish an `APPROVE` review to GitHub when enabled. The service never merges code.
+`READY` requires a named reviewer's reason. `REVIEW` also requires acknowledgement of each review finding before approval. The API validates the checklist and saves it with the decision in one transaction. `BLOCKED` prevents approval. Rejection always requires a reason. Human approval is recorded locally. A separate explicit action can publish an `APPROVE` review to GitHub when enabled. The service never merges code.
+
+### Inspecting source changes
+
+In live mode, **Files changed** links to a GitHub comparison of the reviewed base and head commits. Inline preview is available in the demo and for the named reviewer in an anonymous public-repository sandbox. For token-backed sandboxes and standalone deployments, it is off by default. Set `PATCH_PREVIEW_ENABLED=true` only if **every named reviewer may read source in every allowed repository**. Operators in live mode use GitHub links.
+
+Opening a file requests a fresh snapshot. Changed evidence returns a conflict so a newer diff cannot appear under an older recommendation. The preview endpoint uses `Cache-Control: private, no-store` and omits patches over 128,000 bytes, with a 1,000,000-byte total patch budget. It withholds recognized credential markers and selected key and environment filenames. These filters are incomplete and cannot guarantee removal of all secrets. The browser keeps the preview in memory while the file panel is open.
 
 The core workflow uses **deterministic rules**. An optional OpenAI-powered code audit adds structured findings with validated added-line references. It cannot remove blockers or approve changes. The demo remains credential-free and never calls a model. Neither rules nor model findings prove correctness or test coverage.
 
@@ -111,13 +127,21 @@ For a local sandbox, use `python start.py --sandbox`; it replaces the manual env
 6. For webhooks, expose the API through your own HTTPS ingress. Set `/webhooks/github` as the destination, configure `WEBHOOK_SECRET`, and subscribe to pull requests plus completed check runs/check suites. GitHub checks for forked changes may omit associated PRs; submit a manual review request in that case.
 7. Optional publication: set `GITHUB_WRITE_ENABLED=true` and grant the token pull-request write permission. After local sign-off, the same named reviewer can call the publish endpoint. GitHub attributes the posted review to the configured token's account/App; its body identifies the local reviewer. No GitHub write was performed during development.
 
+### Publish advisory check results
+
+1. Install a dedicated GitHub App on the allowed repositories. Give it repository **Checks: Read and write** access. Keep the app separate from the CI producers required by your review policy. [GitHub App installation authentication](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app-installation).
+2. Set `GITHUB_ADVISORY_APP_ID` to the app's numeric ID and `GITHUB_ADVISORY_TOKEN` to its installation access token. Renew the token when it expires and restart the worker. Continue to use `GITHUB_TOKEN` for the regular GitHub reads.
+3. Set `APPROVALFLOW_DASHBOARD_URL` to the base URL reviewers use to reach the console. Restart the API and worker with the same settings. Queue a review and look for **ApprovalFlow advisory (PR #N)** under **Checks** on the inspected commit.
+
+The check uses a neutral GitHub conclusion and displays the policy outcome and reasons in its summary. If a prior review exists, the summary includes the outcome transition and up to five CI changes. Keep GitHub's required checks and reviewer rules configured separately. The details link opens the exact saved recommendation after sign-in, including older reviews. New recommendations on the same PR and commit update the existing check. An advisory failure leaves the saved recommendation usable and logs `advisory_failed`. Queue a fresh review after fixing the cause. Advisory output is available in the standalone worker. The offline demo and guided sandbox remain read-only with respect to GitHub.
+
 For Docker, copy `.env.example` to `.env`, fill in the values and run:
 
 ```text
 docker compose up --build
 ```
 
-Compose binds the API to localhost and keeps PostgreSQL private. Use a hex database password to avoid URL-escaping ambiguity. Docker startup is supplied but was not executed in the creation environment; the PostgreSQL tests were run against a native isolated PostgreSQL 18 instance.
+Compose binds the API to localhost and keeps PostgreSQL private. Use a hex database password to avoid URL-escaping ambiguity. Local Compose verification processed a public GitHub PR through the containerized worker and confirmed that the saved review survived container recreation. The backend suite also runs against a native isolated PostgreSQL 18 instance.
 
 ## API workflow
 
@@ -127,6 +151,8 @@ Compose binds the API to localhost and keeps PostgreSQL private. Use a hex datab
 | Inspect queued/retrying/dead work | `GET /jobs/{job_id}` | Operator or reviewer |
 | List recent recommendations | `GET /decisions` | Operator or reviewer |
 | Inspect evidence and audit history | `GET /decisions/{id}` | Operator or reviewer |
+| Load matching source previews | `GET /decisions/{id}/patches` | Named reviewer with preview enabled, or demo |
+| Recheck a current PR | `POST /decisions/{id}/recheck` | Operator or reviewer |
 | Sign off or reject | `POST /decisions/{id}/resolve` | Named reviewer |
 | Publish the signed-off review to GitHub | `POST /decisions/{id}/publish` | Same approving reviewer; publication enabled |
 
@@ -136,7 +162,9 @@ Resolution body:
 {"action":"approve","expected_revision":1,"reason":"Inspected the change and supporting test results"}
 ```
 
-Approval refreshes the evidence and expires after one hour. Rejecting a recommendation does not require a successful GitHub refresh. A `REVIEW` finding can receive reasoned human sign-off; a `BLOCKED` finding cannot. Sign-off is a local attestation to the inspected snapshot. Branch protection remains necessary for any later merge.
+For `REVIEW` approval also send `acknowledged_findings`, listing each distinct code with severity `review` exactly once, for example `["sensitive_paths", "test_gap"]`. Missing, duplicated or extra codes return HTTP 422. The checklist records the reviewer's attestation. It cannot establish how carefully someone read the code.
+
+Approval refreshes the evidence and expires after one hour. Rejection does not require a successful GitHub refresh. Rechecking an unchanged PR preserves the current rejection or unexpired approval. New evidence starts a new review and keeps earlier decisions in history. A worker whose fetch races with a newer result must fetch again. Branch protection remains necessary for any later merge.
 
 Publication refreshes evidence again and submits a review with `commit_id` set explicitly. A database reservation allows only one submission attempt per decision. A timeout, rejected write, crash during submission or failed confirmation leaves the attempt `uncertain` or `sending`; the service refuses automatic resubmission. Inspect GitHub manually using the `approvalflow:<decision_id>` marker in the review body. This intentionally favors avoiding duplicate external writes over automatic recovery. There is no administrative reset endpoint in this version.
 
@@ -185,7 +213,7 @@ python evaluation/reliability.py
 ## Limits that matter
 
 - The 40 evaluation cases are authored regression fixtures, not an independent safety dataset. Real-world false-ready and false-escalation rates remain unmeasured.
-- Same-module test filenames are a test-update signal, not proof of meaningful tests, execution or coverage. Unrelated modules with identical basenames can match.
+- The test signal compares module paths, filenames and extensions after normalizing conventional source and test folders. Ambiguous, renamed or unrelated test updates require closer review. Nonstandard layouts may escalate valid changes. A match cannot establish test execution or coverage.
 - Risk and credential patterns are limited heuristics; they can miss issues or escalate harmless text. Available patches are not full-repository analysis. Count mismatches identify incomplete patches, but matching counts do not prove complete semantic context or code safety.
 - Required check runs must be configured explicitly. Legacy commit-status contexts, branch-protection discovery and organization-wide policy inheritance are not implemented.
 - A shared GitHub token and environment-provisioned reviewer credentials suit a single trusted team. This is not a multi-tenant SaaS or OAuth identity service.

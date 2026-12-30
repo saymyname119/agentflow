@@ -9,6 +9,7 @@ from pathlib import Path
 
 from approvalflow.models import Policy, Snapshot
 from approvalflow.policy import evaluate
+from approvalflow.versions import POLICY_ENGINE_VERSION
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -57,7 +58,8 @@ def main():
     unsafe = sum(r["expected"] != "READY" for r in results)
     false_ready = lambda name: sum(r[name] == "READY" and r["expected"] != "READY" for r in results)
     report = {
-        "generated_at": datetime.now(timezone.utc).isoformat(), "dataset": "40 hand-authored synthetic scenarios",
+        "generated_at": datetime.now(timezone.utc).isoformat(), "dataset": f"{len(results)} hand-authored synthetic scenarios",
+        "policy_engine_version": POLICY_ENGINE_VERSION,
         "limitations": "Policy regression fixtures authored with the implementation, not an independent or real-world safety benchmark. Timing measures the in-process policy function only; excludes GitHub, HTTP, database and queue time.",
         "python": platform.python_version(), "platform": platform.platform(), "policy_version": policy.version,
         "cases": len(results), "expected_distribution": dict(Counter(r["expected"] for r in results)),

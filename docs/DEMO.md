@@ -11,10 +11,10 @@ Run `python start.py` from the repository; it prepares dependencies and the fron
 ## Show the workflow
 
 1. **Explain the inbox (20 seconds).** Open PR #142, a sample checkout change. The required checks pass, yet the recommendation asks for human review because payment logic changed. This is the useful distinction from simply checking whether CI is green.
-2. **Show the evidence (40 seconds).** Inspect the risk finding, Files changed and Checks tabs. Point out that evidence is tied to a specific commit and trusted GitHub check producer. The service does not execute untrusted PR code or save source patches.
-3. **Make a decision (30 seconds).** Add a concrete reviewer reason and approve. Open Activity to show the named actor, reason, time and policy version. The demo saves a real local decision; GitHub publication stays disabled.
-4. **Show a blocked case (20 seconds).** Select #145. The failing required check disables approval, while rejection stays available with a reason. A failed safety condition cannot be bypassed by the approval endpoint.
-5. **Show a fresh review (30 seconds).** Use the account menu to switch to operator access. Queue #143, observe processing, then return to reviewer access. Explain that the demo worker and live worker share the same processing function; only the GitHub evidence source differs.
+2. **Show the evidence (40 seconds).** Click `src/payments/checkout.py` in the finding. Inspect the five-request limit and expand the test file to see the sixth request get HTTP 429. The app verifies the evidence fingerprint before returning the diff. It does not run PR code or store raw patches in review records.
+3. **Make a decision (30 seconds).** Select **Approve review**. Explain what you inspected in the reason field. Confirm the protected-file finding to enable approval. Open **Activity** to show the reviewer, risk acknowledgment and reason. Use **Recheck PR** to show that identical evidence preserves the sign-off.
+4. **Change the CI result (30 seconds).** Select **#143**. Note the commit and the green READY result. Choose **Simulate failure** for the `test` check. The worker evaluates the same commit with one changed check. Point to **READY → BLOCKED** and the disabled approval button. **Simulate success** restores READY.
+5. **Show why policy matters (20 seconds).** Select **#145** and simulate success. The PR moves from BLOCKED to REVIEW. The catalog code changed without a matching test update. A person must inspect and acknowledge the risk. The demo simulates inputs, and the worker computes each result.
 6. **Show the evidence for the project (40 seconds).** Open Measured results. Explain the CI-only baseline, the synthetic scope of the 40 scenarios, and the PostgreSQL concurrency/recovery experiments. Do not present them as production savings.
 
 ## Technical questions worth preparing
@@ -25,7 +25,7 @@ Run `python start.py` from the repository; it prepares dependencies and the fron
 
 **How does crash recovery work?** A job has an expiring worker lease and a lease token. Another worker can reclaim expired work; an old worker cannot finish using its earlier token. The experiment simulates connection restarts and lease expiry, not OS failures.
 
-**What if the PR changes?** Before approval, collect a fresh snapshot and compare its fingerprint, including head, base, CI, policy content and patch content. Mismatches require another recommendation. The GitHub adapter also checks for torn reads while collecting evidence.
+**What if the PR changes?** Before approval, collect a fresh snapshot and compare its fingerprint, including head, base, CI, policy content and patch content. Mismatches require another recommendation. Use **Recheck PR** to fetch it without switching roles. The GitHub adapter also checks for torn reads while collecting evidence.
 
 **What if GitHub accepts a publication but the response times out?** A durable publication reservation prevents automatic resubmission for that decision. The outcome stays uncertain for manual inspection. GitHub and PostgreSQL do not share a transaction, so this version deliberately does not claim exactly-once remote delivery.
 
@@ -35,4 +35,4 @@ Run `python start.py` from the repository; it prepares dependencies and the fron
 
 ## What is ready and what remains external
 
-The local full-stack demo, backend, UI workflows, evaluation scripts and repository documentation are implemented. Docker and GitHub Actions configuration are supplied. A public repository URL, hosted demo, successful remote CI and real GitHub publication still require connection to the intended account/environment; none are claimed here.
+The local demo uses sample PRs and simulated checks with the actual policy engine, worker, database and UI. The guided sandbox reads GitHub PRs and records local decisions. GitHub publication and the optional external model require separate configuration. The demo never merges, posts to GitHub or calls a model.
