@@ -345,7 +345,8 @@ def create_app(settings: Settings | None = None, store=None, github=None, audito
         current = refresh_for_approval(decision, store, github, settings.policy)
         require_audit(decision_id)
         if not store.reserve_publication(decision_id):
-            raise HTTPException(409, "Decision superseded or another request already reserved this publication")
+            raise HTTPException(409, "Decision superseded or publication already reserved for this commit. "
+                                     "Refresh the review and inspect GitHub before any further submission.")
         try:
             result = github.publish_approval(current, decision_id, actor, approvals[-1]["reason"])
         except Exception as exc:

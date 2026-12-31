@@ -11,6 +11,7 @@ from approvalflow.api import create_app
 from approvalflow.demo import REVIEWER_TOKEN, create_demo_app
 from approvalflow.policy import evaluate
 from approvalflow.service import process_one
+from approvalflow.storage import jobs
 
 
 class Gateway:
@@ -94,6 +95,32 @@ def test_late_worker_cannot_replace_a_newer_result(store, snapshot, policy):
     assert store.job("old")["status"] == "retry"
     assert len(store.recent()) == 1
     assert store.recent()[0]["recommendation"]["outcome"] == "BLOCKED"
+
+
+@pytest.mark.parametrize("action", ["approve", "reject"])
+def test_late_worker_cannot_undo_same_pointer_confirmation(current, action, store, snapshot, policy):
+    assert store.resolve(current, 1, "maintainer", action, "Reviewed the evidence.")
+    stale = snapshot.model_copy(deep=True)
+    stale.checks[0].conclusion = "failure"
+
+    class SlowGateway:
+        def snapshot(self, repository, number):
+            # The check recovers while the older worker is still evaluating the failure.
+            store.enqueue("recovered", repository, number)
+            assert process_one(store, Gateway(snapshot), policy)
+            return stale
+
+    store.enqueue("old", snapshot.repository, snapshot.number)
+    assert process_one(store, SlowGateway(), policy)
+    assert store.job("recovered")["decision_id"] == current
+    assert store.job("old")["status"] == "retry"
+    assert store.is_current(current)
+    assert len(store.recent()) == 1
+    with store.engine.begin() as db:
+        db.execute(jobs.update().where(jobs.c.id == "old").values(available_at=0))
+    assert process_one(store, Gateway(snapshot), policy)
+    assert store.job("old")["decision_id"] == current
+    assert store.decision(current)["resolution"] == action
 
 
 @pytest.mark.parametrize("action,changes", [

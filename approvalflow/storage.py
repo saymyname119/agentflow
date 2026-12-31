@@ -166,6 +166,15 @@ class Store:
                 decisions.c.number == number).order_by(decisions.c.created_at.desc(), decisions.c.id.desc()).limit(1)).scalar()
         return current
 
+    @staticmethod
+    def _confirmation_count(db, decision_id):
+        # Resolved reviews can be confirmed again without changing the head ID.
+        # This append-only count fences overlapping reads in that case as well.
+        if decision_id is None:
+            return 0
+        return db.execute(select(func.count()).select_from(audit).where(
+            audit.c.decision_id == decision_id, audit.c.action == "evidence_confirmed")).scalar_one()
+
     def claim(self, now=None, lease_seconds=120):
         now = time.time() if now is None else now
         eligible = and_(jobs.c.attempts < 5, or_(
@@ -184,6 +193,7 @@ class Store:
                 return None
             job = dict(db.execute(select(jobs).where(jobs.c.id == candidate)).mappings().one())
             job["prior_review"] = self._head_id(db, job["repository"], job["number"])
+            job["prior_confirmations"] = self._confirmation_count(db, job["prior_review"])
             return job
 
     def finish(self, job, decision_id=None, error=None):
@@ -209,7 +219,8 @@ class Store:
         if job is not None:
             # Two different deliveries can race on the same PR. A slow, earlier fetch
             # must retry from GitHub instead of putting stale evidence back on top.
-            if job["prior_review"] != previous_id:
+            if (job["prior_review"] != previous_id or
+                    job["prior_confirmations"] != self._confirmation_count(db, previous_id)):
                 raise ValueError("Review changed during evidence collection")
             if previous_id:
                 prior = db.execute(select(decisions.c.resolution, decisions.c.created_at,
@@ -343,9 +354,19 @@ class Store:
     def reserve_publication(self, decision_id):
         try:
             with self.engine.begin() as db:
-                row = db.execute(select(decisions.c.repository, decisions.c.number, decisions.c.resolution).where(
+                row = db.execute(select(decisions.c.repository, decisions.c.number, decisions.c.head_sha,
+                    decisions.c.resolution).where(
                     decisions.c.id == decision_id)).mappings().first()
                 if not row or row["resolution"] != "approve" or self._lock_review(db, row["repository"], row["number"]) != decision_id:
+                    return False
+                # A new local decision must not bypass an in-flight or ambiguous
+                # GitHub submission for the same PR and inspected commit.
+                outstanding = db.execute(select(publications.c.decision_id).join(
+                    decisions, publications.c.decision_id == decisions.c.id).where(
+                    decisions.c.repository == row["repository"], decisions.c.number == row["number"],
+                    decisions.c.head_sha == row["head_sha"],
+                    publications.c.state.in_(["sending", "uncertain"])).limit(1)).scalar()
+                if outstanding:
                     return False
                 db.execute(publications.insert().values(decision_id=decision_id, state="sending"))
             return True

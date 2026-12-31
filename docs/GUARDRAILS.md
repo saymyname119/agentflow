@@ -15,6 +15,12 @@ The agent recommends; an authenticated person decides. `READY` never grants appr
 
 `approvalflow/guardrails.py` is the shared approval boundary. API authorization, deterministic risk rules, and database constraints remain separate enforcement layers. An API preflight alone cannot replace transactional checks.
 
+## Overlapping refreshes and publication attempts
+
+At claim time a worker reads the current review ID and the number of evidence confirmations on that review. It checks both again under the PR lock before committing. A newer worker can confirm identical evidence for an already resolved review without changing its ID. Counting the confirmation events catches this case. The older worker retries with a fresh GitHub read under the usual attempt limit. This protects against overlapping local writes. GitHub can still change independently, so approval and publication refresh evidence separately.
+
+Publication reserves one attempt per decision. Under the same PR lock, an earlier `sending` or `uncertain` attempt for the same repository, PR and head commit also blocks a new decision from publishing. A different head can be reviewed independently. A crash can leave `sending` in place. Inspect GitHub for the expected account, commit and decision marker before taking further action. The service has no automatic reconciliation or reset for these reservations. A confirmed publication remains scoped to its decision.
+
 ## LLM audit boundary
 
 The optional audit validates a strict output schema and every finding's path/added-line anchor. It bounds input, response bytes and output tokens, applies HTTP timeouts, and sends no tools or GitHub credentials. Repository text is untrusted data; returned text is never executed. Prompt instructions help steer the model but do not prove resistance to prompt injection.

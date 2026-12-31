@@ -69,9 +69,9 @@ The launcher handles fresh checkouts too. See [the three-minute walkthrough](doc
 - Refreshes GitHub evidence before approval. A changed commit, base, CI result or policy invalidates the earlier recommendation.
 - Compares each recommendation with the preceding review of the same PR. The workspace shows changes in outcome, CI, commits, policy versions, and findings.
 - Uses database compare-and-swap updates so simultaneous reviewers cannot create conflicting resolutions. Records the winning decision and audit event in one transaction.
-- Serializes current-review changes per pull request; historical recommendations cannot start new approvals or publication attempts.
+- Serializes current-review changes per pull request. Workers retry when another job replaces or confirms the current evidence during collection.
 - Stores file metadata and findings without saving raw patches. On-demand diff previews require the freshly fetched evidence fingerprint to match the reviewed snapshot.
-- Optionally publishes a human-approved review to GitHub, bound to the inspected commit, with a persistent reservation that prevents duplicate submissions.
+- Optionally publishes a human-approved review to GitHub. A persistent reservation prevents duplicate submissions for that decision and blocks new attempts on the same PR and commit while an earlier result is unresolved.
 - Optionally shows each recommendation in the GitHub PR's Checks tab, with the policy findings and a link to the recorded review.
 
 `READY` requires a named reviewer's reason. `REVIEW` also requires acknowledgement of each review finding before approval. The API validates the checklist and saves it with the decision in one transaction. `BLOCKED` prevents approval. Rejection always requires a reason. Human approval is recorded locally. A separate explicit action can publish an `APPROVE` review to GitHub when enabled. The service never merges code.

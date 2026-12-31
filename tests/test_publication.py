@@ -105,6 +105,30 @@ def test_timeout_is_uncertain_and_never_automatically_retried(publisher, store):
     assert gateway.calls == 1
 
 
+@pytest.mark.parametrize("state", ["sending", "uncertain"])
+def test_new_decision_cannot_bypass_unresolved_attempt_for_same_commit(
+        publisher, store, snapshot, policy, state):
+    client, gateway, old = publisher
+    approve(store, old)
+    assert store.reserve_publication(old)
+    if state == "uncertain":
+        store.finish_publication(old, "maintainer", error="TimeoutError")
+
+    current = store.record(snapshot, evaluate(snapshot, policy), policy)
+    approve(store, current)
+    response = publish(client, current)
+    assert response.status_code == 409
+    assert "inspect GitHub" in response.json()["detail"]
+    assert store.publication(current) is None
+    assert gateway.calls == 0
+
+    snapshot.head_sha = snapshot.checks[0].head_sha = "d" * 40
+    fresh = store.record(snapshot, evaluate(snapshot, policy), policy)
+    approve(store, fresh)
+    assert publish(client, fresh).status_code == 200
+    assert gateway.calls == 1
+
+
 def test_simultaneous_publications_send_one_review(publisher, store):
     client, gateway, key = publisher
     approve(store, key)
